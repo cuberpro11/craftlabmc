@@ -1,0 +1,130 @@
+import { Shield } from 'lucide-react';
+import { ITEMS } from './items';
+import type { ItemCategory, SlotRef } from './types';
+
+interface HotbarSlotProps {
+  slotRef: SlotRef;
+  itemId: string | null;
+  isSelected: boolean;
+  isDropTarget: boolean;
+  isAlignedHighlight: boolean;
+  isDimmed: boolean;
+  onSelect: (ref: SlotRef) => void;
+  onDragStart: (ref: SlotRef, itemCategory: ItemCategory | null) => void;
+  onDragOver: (ref: SlotRef) => void;
+  onDragLeave: (ref: SlotRef) => void;
+  onDrop: (ref: SlotRef) => void;
+  onDragEnd: () => void;
+  onHoverItem: (category: ItemCategory | null, colIndex: number | null) => void;
+}
+
+export function HotbarSlot({
+  slotRef,
+  itemId,
+  isSelected,
+  isDropTarget,
+  isAlignedHighlight,
+  isDimmed,
+  onSelect,
+  onDragStart,
+  onDragOver,
+  onDragLeave,
+  onDrop,
+  onDragEnd,
+  onHoverItem,
+}: HotbarSlotProps) {
+  const item = itemId ? ITEMS[itemId] : null;
+  const colIndex = slotRef.slotType === 'offhand' ? 9 : slotRef.index;
+
+  const classes = [
+    'mc-slot group flex h-[58px] w-[58px] select-none items-center justify-center',
+    item ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
+    isSelected ? 'mc-slot-selected' : '',
+    isAlignedHighlight ? 'mc-slot-aligned' : '',
+    isDropTarget ? 'mc-slot-drop' : '',
+    isDimmed ? 'mc-slot-dimmed' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={
+        item
+          ? `${item.name} in ${slotRef.slotType === 'offhand' ? 'Offhand' : `Slot ${slotRef.index + 1}`}`
+          : `Empty ${slotRef.slotType === 'offhand' ? 'Offhand' : `Slot ${slotRef.index + 1}`}`
+      }
+      draggable={Boolean(item)}
+      onClick={() => onSelect(slotRef)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelect(slotRef);
+        }
+      }}
+      onDragStart={(e) => {
+        if (!item) {
+          e.preventDefault();
+          return;
+        }
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', JSON.stringify(slotRef));
+        onDragStart(slotRef, item.category);
+      }}
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        onDragOver(slotRef);
+      }}
+      onDragLeave={() => onDragLeave(slotRef)}
+      onDrop={(e) => {
+        e.preventDefault();
+        onDrop(slotRef);
+      }}
+      onDragEnd={onDragEnd}
+      onMouseEnter={() => onHoverItem(item ? item.category : null, colIndex)}
+      onMouseLeave={() => onHoverItem(null, null)}
+      className={classes}
+    >
+      {item ? (
+        <>
+          <img
+            src={item.texture}
+            alt={item.name}
+            draggable={false}
+            className={`pixelated pointer-events-none h-10 w-10 transition-transform duration-100 group-hover:scale-110 ${
+              item.enchanted ? 'mc-enchanted-glint' : ''
+            }`}
+          />
+          {item.badge && (
+            <span
+              className="font-pixel pointer-events-none absolute right-[3px] bottom-[2px] text-[9px] leading-none"
+              style={{
+                color: item.badgeColor ?? '#ffffff',
+                textShadow: '1px 1px 0 #000, -1px 0 0 #000, 0 1px 0 #000',
+              }}
+            >
+              {item.badge}
+            </span>
+          )}
+          {/* Crisp hover tooltip */}
+          <div
+            className="pointer-events-none absolute -top-9 left-1/2 z-40 hidden -translate-x-1/2 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-semibold shadow-lg group-hover:block"
+            style={{
+              backgroundColor: '#0e1118',
+              borderColor: '#3b2d6b',
+              color: '#f8fafc',
+              boxShadow: '0 4px 14px rgba(0,0,0,0.45)',
+            }}
+          >
+            {item.name}
+          </div>
+        </>
+      ) : slotRef.slotType === 'offhand' ? (
+        <Shield className="pointer-events-none h-5 w-5 opacity-20" />
+      ) : null}
+    </div>
+  );
+}

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges">
+  <rect width="32" height="32" rx="7" fill="#0f172a"/>
+  <!-- Isometric pixel cube: emerald top, cyan-teal left, violet-indigo right -->
+  <!-- Outer dark frame -->
+  <polygon points="16,4 27,10 27,22 16,28 5,22 5,10" fill="#090d16"/>
+  <!-- Top face (emerald) -->
+  <polygon points="16,6 25,11 16,16 7,11" fill="#34d399"/>
+  <polygon points="16,8 21,11 16,14 11,11" fill="#6ee7b7"/>
+  <!-- Left face (teal / sky) -->
+  <polygon points="7,11 16,16 16,26 7,21" fill="#0ea5e9"/>
+  <rect x="9" y="15" width="3" height="3" fill="#38bdf8"/>
+  <rect x="12" y="19" width="2" height="3" fill="#0284c7"/>
+  <!-- Right face (indigo / violet) -->
+  <polygon points="25,11 16,16 16,26 25,21" fill="#6366f1"/>
+  <rect x="20" y="15" width="3" height="3" fill="#818cf8"/>
+  <rect x="18" y="19" width="2" height="3" fill="#4f46e5"/>
+  <!-- Crisp center highlight pixel -->
+  <rect x="15" y="15" width="2" height="2" fill="#f8fafc"/>
+</svg>
