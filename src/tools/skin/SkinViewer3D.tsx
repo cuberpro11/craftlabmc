@@ -224,7 +224,7 @@ export function SkinViewer3D({
       {/* 3D Canvas Stage */}
       <div
         ref={containerRef}
-        className="relative flex h-[400px] w-full items-center justify-center sm:h-[440px]"
+        className="relative flex h-[380px] w-full items-center justify-center sm:h-[440px] xl:h-[520px] 2xl:h-[640px]"
         style={{
           background:
             theme === 'dark'

@@ -4,9 +4,10 @@ import { KeybindsPlanner } from './tools/keybinds/KeybindsPlanner';
 import { loadTheme, saveTheme } from './tools/keybinds/storage';
 import type { ThemeMode } from './tools/keybinds/types';
 import { SkinRecolorEditor } from './tools/skin/SkinRecolorEditor';
+import { loadActiveTool, saveActiveTool } from './tools/skin/storage';
 
 export default function App() {
-  const [activeTool, setActiveTool] = useState<'keybinds' | 'skin'>('keybinds');
+  const [activeTool, setActiveTool] = useState<'keybinds' | 'skin'>(() => loadActiveTool());
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
 
   useEffect(() => {
@@ -18,6 +19,10 @@ export default function App() {
     }
     saveTheme(theme);
   }, [theme]);
+
+  useEffect(() => {
+    saveActiveTool(activeTool);
+  }, [activeTool]);
 
   return (
     <div className="min-h-screen">

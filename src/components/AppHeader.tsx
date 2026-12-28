@@ -17,7 +17,7 @@ export function AppHeader({ activeTool, onSelectTool, theme, onToggleTheme }: Ap
         borderColor: 'var(--border-subtle)',
       }}
     >
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
+      <div className="mx-auto flex max-w-[1680px] items-center justify-between px-4 py-3 sm:px-6 2xl:px-8">
         <div className="flex items-center gap-5">
           {/* Brand */}
           <div className="flex items-center gap-2.5">

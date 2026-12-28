@@ -274,43 +274,44 @@ export function KeybindsPlanner({ theme }: KeybindsPlannerProps) {
   }, [state, visibleKitIds, theme]);
 
   return (
-    <section className="mx-auto max-w-5xl px-4 py-5 sm:px-6">
-      {/* Streamlined Top Toolbar */}
-      <PlannerToolbar
-        kitOrder={state.kitOrder}
-        hiddenKitIds={state.hiddenKitIds}
-        showOffhand={state.showOffhand}
-        pinnedCategory={pinnedCategory}
-        exporting={exporting}
-        onToggleKitVisibility={handleToggleKitVisibility}
-        onShowAllKits={handleShowAllKits}
-        onMoveKit={handleMoveKit}
-        onToggleOffhand={() => setState((prev) => ({ ...prev, showOffhand: !prev.showOffhand }))}
-        onTogglePinnedCategory={setPinnedCategory}
-        onResetAllLayouts={handleResetAllLayouts}
-        onResetKeybinds={handleResetKeybinds}
-        onClearFingers={handleClearFingers}
-        onExportPng={handleExportPng}
-      />
+    <section className="mx-auto w-full max-w-[1680px] px-4 py-5 sm:px-6 2xl:px-8">
+      <div className={`mx-auto max-w-full ${state.showOffhand ? 'kb-wrap-10' : 'kb-wrap-9'}`}>
+        {/* Streamlined Top Toolbar */}
+        <PlannerToolbar
+          kitOrder={state.kitOrder}
+          hiddenKitIds={state.hiddenKitIds}
+          showOffhand={state.showOffhand}
+          pinnedCategory={pinnedCategory}
+          exporting={exporting}
+          onToggleKitVisibility={handleToggleKitVisibility}
+          onShowAllKits={handleShowAllKits}
+          onMoveKit={handleMoveKit}
+          onToggleOffhand={() => setState((prev) => ({ ...prev, showOffhand: !prev.showOffhand }))}
+          onTogglePinnedCategory={setPinnedCategory}
+          onResetAllLayouts={handleResetAllLayouts}
+          onResetKeybinds={handleResetKeybinds}
+          onClearFingers={handleClearFingers}
+          onExportPng={handleExportPng}
+        />
 
-      {/* Finger Color-Coding Bar */}
-      <FingerBar
-        activePaint={activePaint}
-        showFingerColors={state.showFingerColors}
-        hasAnyFinger={hasAnyFinger}
-        onSelectPaint={(mode) => {
-          setSelectedSlot(null);
-          setActivePaint(mode);
-        }}
-        onAutoAssign={handleAutoAssignFingers}
-        onToggleShowColors={() =>
-          setState((prev) => ({ ...prev, showFingerColors: !prev.showFingerColors }))
-        }
-      />
+        {/* Finger Color-Coding Bar */}
+        <FingerBar
+          activePaint={activePaint}
+          showFingerColors={state.showFingerColors}
+          hasAnyFinger={hasAnyFinger}
+          onSelectPaint={(mode) => {
+            setSelectedSlot(null);
+            setActivePaint(mode);
+          }}
+          onAutoAssign={handleAutoAssignFingers}
+          onToggleShowColors={() =>
+            setState((prev) => ({ ...prev, showFingerColors: !prev.showFingerColors }))
+          }
+        />
 
-      {/* Horizontally Scrollable Table Container on narrow screens; visible overflow on desktop so sticky Keybinds row pins to viewport bottom */}
-      <div className="overflow-x-auto pb-4 lg:overflow-x-visible">
-        <div className={state.showOffhand ? 'min-w-[892px]' : 'min-w-[806px]'}>
+        {/* Horizontally Scrollable Table Container on narrow screens; visible overflow on desktop so sticky Keybinds row pins to viewport bottom */}
+        <div className="overflow-x-auto pb-4 lg:overflow-x-visible">
+          <div className={state.showOffhand ? 'kb-wrap-10' : 'kb-wrap-9'}>
           {/* Kit Rows */}
           {visibleKitIds.length === 0 ? (
             <div
@@ -384,6 +385,7 @@ export function KeybindsPlanner({ theme }: KeybindsPlannerProps) {
             onSetColumnFinger={handleSetColumnFinger}
             onPaintColumn={handlePaintColumn}
           />
+          </div>
         </div>
       </div>
     </section>

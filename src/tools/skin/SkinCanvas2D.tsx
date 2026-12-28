@@ -341,7 +341,7 @@ export function SkinCanvas2D({
             setHoverInfo(null);
             handlePointerUp();
           }}
-          className="pixelated max-h-[384px] w-full max-w-[384px] touch-none rounded-md border shadow-md"
+          className="pixelated h-auto max-h-[384px] w-full max-w-[384px] touch-none rounded-md border shadow-md xl:max-h-[460px] xl:max-w-[460px] 2xl:max-h-[580px] 2xl:max-w-[580px]"
           style={{
             borderColor: 'var(--border-strong)',
             cursor: tool === 'pick' ? 'crosshair' : 'cell',

@@ -167,7 +167,7 @@ export function KeybindsRow({
     const rawFinger = assignedFingerId ? FINGERS_BY_ID[assignedFingerId] : null;
 
     return (
-      <div key={String(target)} className="relative flex w-[58px] flex-col items-center gap-1.5">
+      <div key={String(target)} className="kb-key-cell relative flex flex-col items-center gap-1.5">
         {isTyping ? (
           <input
             ref={inputRef}
@@ -187,7 +187,7 @@ export function KeybindsRow({
               }
             }}
             aria-label={`Type keybind for ${slotLabel}`}
-            className="font-mono-key h-10 w-[56px] rounded-md border-2 px-1 text-center text-xs font-bold uppercase outline-none"
+            className="kb-key-btn font-mono-key rounded-md border-2 px-1 text-center font-bold uppercase outline-none"
             style={{
               backgroundColor: 'var(--bg-surface)',
               borderColor: 'var(--accent)',
@@ -218,7 +218,7 @@ export function KeybindsRow({
                   ? 'Press any key, mouse button, or scroll wheel (Esc to cancel)'
                   : 'Click to bind key/mouse · Double-click to type'
             }
-            className={`mc-keycap font-mono-key flex h-10 w-[56px] items-center justify-center rounded-md px-1 text-xs font-bold tracking-tight ${
+            className={`mc-keycap kb-key-btn font-mono-key flex items-center justify-center rounded-md px-1 font-bold tracking-tight ${
               isPaintMode ? 'cursor-crosshair' : 'cursor-pointer'
             } ${isListening ? 'mc-keycap-listening' : ''} ${
               isColHovered ? 'mc-keycap-col-active' : ''
@@ -237,7 +237,7 @@ export function KeybindsRow({
         )}
 
         {/* Clickable Finger Pill directly beneath each keycap */}
-        <div className="relative w-[56px]" ref={isPickerOpen ? pickerRef : undefined}>
+        <div className="kb-finger-pill relative" ref={isPickerOpen ? pickerRef : undefined}>
           <button
             type="button"
             data-keycap-control="true"

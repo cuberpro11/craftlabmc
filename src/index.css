@@ -197,17 +197,92 @@
   }
 }
 
-/* Shared pixel-exact table grid template */
+/* Responsive fluid Keybinds grid tokens across mobile, laptop, 1080p, and 1440p+ */
+:root {
+  --kb-slot: 54px;
+  --kb-icon: 36px;
+  --kb-label: 188px;
+  --kb-gap: 12px;
+  --kb-key-h: 38px;
+  --kb-key-text: 12px;
+}
+
+@media (min-width: 1280px) {
+  :root {
+    --kb-slot: 60px;
+    --kb-icon: 40px;
+    --kb-label: 214px;
+    --kb-gap: 14px;
+    --kb-key-h: 40px;
+    --kb-key-text: 12px;
+  }
+}
+
+@media (min-width: 1800px) {
+  :root {
+    --kb-slot: 72px;
+    --kb-icon: 48px;
+    --kb-label: 248px;
+    --kb-gap: 16px;
+    --kb-key-h: 44px;
+    --kb-key-text: 13px;
+  }
+}
+
+@media (min-width: 2250px) {
+  :root {
+    --kb-slot: 80px;
+    --kb-icon: 54px;
+    --kb-label: 268px;
+    --kb-gap: 18px;
+    --kb-key-h: 48px;
+    --kb-key-text: 14px;
+  }
+}
+
+.kb-hotbar-slot {
+  width: var(--kb-slot);
+  height: var(--kb-slot);
+}
+
+.kb-hotbar-icon {
+  width: var(--kb-icon);
+  height: var(--kb-icon);
+}
+
+.kb-key-cell {
+  width: var(--kb-slot);
+}
+
+.kb-key-btn {
+  width: calc(var(--kb-slot) - 2px);
+  height: var(--kb-key-h);
+  font-size: var(--kb-key-text);
+}
+
+.kb-finger-pill {
+  width: calc(var(--kb-slot) - 2px);
+}
+
+/* Shared pixel-exact table grid template driven by --kb-* tokens */
 .keybind-grid-9 {
   display: grid;
-  grid-template-columns: 214px 552px;
-  gap: 14px;
+  grid-template-columns: var(--kb-label) calc(9 * var(--kb-slot) + 28px);
+  gap: var(--kb-gap);
   align-items: center;
 }
 
 .keybind-grid-10 {
   display: grid;
-  grid-template-columns: 214px 552px 72px;
-  gap: 14px;
+  grid-template-columns: var(--kb-label) calc(9 * var(--kb-slot) + 28px) calc(var(--kb-slot) + 12px);
+  gap: var(--kb-gap);
   align-items: center;
+}
+
+.kb-wrap-9 {
+  width: calc(var(--kb-label) + 9 * var(--kb-slot) + 28px + var(--kb-gap) + 26px);
+}
+
+.kb-wrap-10 {
+  width: calc(var(--kb-label) + 10 * var(--kb-slot) + 40px + 2 * var(--kb-gap) + 26px);
 }

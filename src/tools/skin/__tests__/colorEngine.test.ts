@@ -5,6 +5,11 @@ import {
   renderRecoloredSkin,
 } from '../colorEngine';
 import { oklchToSrgbGamutSafe, srgbToOklch } from '../oklch';
+import {
+  decodeProtectMask,
+  encodeProtectMask,
+  sanitizePersistedSkinState,
+} from '../storage';
 import { getPixelRegion } from '../uvMap';
 
 function makeCanvas64(): Uint8ClampedArray {
@@ -200,5 +205,52 @@ describe('Skin OKLCH Color Engine', () => {
     expect(getPixelRegion(52, 54, 64)).toEqual({ part: 'arms', layer: 'outer' });
     expect(getPixelRegion(4, 24, 64)).toEqual({ part: 'legs', layer: 'base' });
     expect(getPixelRegion(4, 54, 64)).toEqual({ part: 'legs', layer: 'outer' });
+  });
+
+  it('encodes/decodes protect mask and sanitizes persisted skin state cleanly', () => {
+    const mask = new Uint8Array(64 * 64);
+    mask[10] = 1;
+    mask[512] = 1;
+    const encoded = encodeProtectMask(mask);
+    expect(encoded).toEqual([10, 512]);
+
+    const decoded = decodeProtectMask([...encoded, -1, 99999, 'bad'], 64 * 64);
+    expect(decoded[10]).toBe(1);
+    expect(decoded[512]).toBe(1);
+    expect(decoded[0]).toBe(0);
+
+    expect(sanitizePersistedSkinState({ skinDataUrl: 'http://bad' })).toBeNull();
+
+    const valid = sanitizePersistedSkinState({
+      version: 1,
+      skinDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      fileName: 'duck.png',
+      sensitivity: 7,
+      edits: {
+        0: {
+          enabled: true,
+          targetHex: '#f4f4f4',
+          hueShift: 15,
+          saturation: 1.2,
+          brightness: 0.1,
+          partMask: { head: false, torso: true, arms: true, legs: true, outerLayer: true },
+        },
+        1: { targetHex: 'not-a-hex' },
+      },
+      protectedIndices: [10, 512],
+      viewMode: '3d',
+      modelType: 'slim',
+      showOuterLayer: false,
+    });
+
+    expect(valid).not.toBeNull();
+    expect(valid!.fileName).toBe('duck.png');
+    expect(valid!.sensitivity).toBe(7);
+    expect(valid!.edits[0].targetHex).toBe('#f4f4f4');
+    expect(valid!.edits[0].partMask.head).toBe(false);
+    expect(valid!.edits[1]).toBeUndefined();
+    expect(valid!.viewMode).toBe('3d');
+    expect(valid!.modelType).toBe('slim');
+    expect(valid!.showOuterLayer).toBe(false);
   });
 });

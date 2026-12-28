@@ -7,6 +7,7 @@ import {
   SlidersHorizontal,
   Undo2,
   Upload,
+  X,
 } from 'lucide-react';
 import type { ThemeMode } from '../keybinds/types';
 import { ColorGroupCard } from './ColorGroupCard';
@@ -19,6 +20,15 @@ import {
   isGroupEdited,
   renderRecoloredSkin,
 } from './colorEngine';
+import {
+  clearPersistedSkinState,
+  decodeProtectMask,
+  encodeProtectMask,
+  imageDataToDataUrl,
+  loadImageDataFromDataUrl,
+  loadPersistedSkinState,
+  savePersistedSkinState,
+} from './storage';
 import type {
   Canvas2DTool,
   GroupEdit,
@@ -52,7 +62,9 @@ function cloneSnapshot(snap: SkinEditorSnapshot): SkinEditorSnapshot {
 
 export function SkinRecolorEditor({ theme }: SkinRecolorEditorProps) {
   const [originalSkin, setOriginalSkin] = useState<ImageData | null>(null);
+  const [originalDataUrl, setOriginalDataUrl] = useState<string>('');
   const [fileName, setFileName] = useState<string>('skin.png');
+  const [isHydrating, setIsHydrating] = useState<boolean>(() => Boolean(loadPersistedSkinState()));
 
   const [sensitivity, setSensitivity] = useState<number>(5);
   const [edits, setEdits] = useState<Record<number, GroupEdit>>({});
@@ -73,6 +85,93 @@ export function SkinRecolorEditor({ theme }: SkinRecolorEditorProps) {
 
   const offscreenRef = useRef<HTMLCanvasElement | null>(null);
   const quickUploadRef = useRef<HTMLInputElement>(null);
+
+  // Auto-open saved skin & edits from localStorage on mount
+  useEffect(() => {
+    const saved = loadPersistedSkinState();
+    if (!saved) {
+      setIsHydrating(false);
+      return;
+    }
+
+    let cancelled = false;
+    loadImageDataFromDataUrl(saved.skinDataUrl)
+      .then((imageData) => {
+        if (cancelled) return;
+        const clustered = clusterSkinColors(
+          imageData.data,
+          imageData.width,
+          imageData.height,
+          saved.sensitivity,
+        );
+        const restoredEdits: Record<number, GroupEdit> = {};
+        for (const c of clustered.clusters) {
+          restoredEdits[c.id] = saved.edits[c.id] ?? createDefaultGroupEdit(c);
+        }
+        const restoredMask = decodeProtectMask(
+          saved.protectedIndices,
+          imageData.width * imageData.height,
+        );
+
+        setOriginalSkin(imageData);
+        setOriginalDataUrl(saved.skinDataUrl);
+        setFileName(saved.fileName);
+        setSensitivity(saved.sensitivity);
+        setEdits(restoredEdits);
+        setProtectMask(restoredMask);
+        setViewMode(saved.viewMode);
+        setModelType(saved.modelType);
+        setShowOuterLayer(saved.showOuterLayer);
+        setExpandedGroupId(clustered.clusters[0]?.id ?? null);
+
+        const snap: SkinEditorSnapshot = {
+          sensitivity: saved.sensitivity,
+          edits: restoredEdits,
+          protectMask: restoredMask,
+        };
+        setHistory([cloneSnapshot(snap)]);
+        setHistoryIdx(0);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          clearPersistedSkinState();
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsHydrating(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Auto-save skin + edits + protect mask + view preferences to localStorage
+  useEffect(() => {
+    if (isHydrating || !originalSkin || !originalDataUrl) return;
+    savePersistedSkinState({
+      version: 1,
+      skinDataUrl: originalDataUrl,
+      fileName,
+      sensitivity,
+      edits,
+      protectedIndices: encodeProtectMask(protectMask),
+      viewMode,
+      modelType,
+      showOuterLayer,
+    });
+  }, [
+    isHydrating,
+    originalSkin,
+    originalDataUrl,
+    fileName,
+    sensitivity,
+    edits,
+    protectMask,
+    viewMode,
+    modelType,
+    showOuterLayer,
+  ]);
 
   // Cluster colors whenever skin or grouping sensitivity changes
   const clusterResult = useMemo(() => {
@@ -130,8 +229,10 @@ export function SkinRecolorEditor({ theme }: SkinRecolorEditorProps) {
       initialEdits[c.id] = createDefaultGroupEdit(c);
     }
     const emptyProtect = new Uint8Array(imageData.width * imageData.height);
+    const dataUrl = imageDataToDataUrl(imageData);
 
     setOriginalSkin(imageData);
+    setOriginalDataUrl(dataUrl);
     setFileName(name);
     setSensitivity(initialSensitivity);
     setEdits(initialEdits);
@@ -148,6 +249,17 @@ export function SkinRecolorEditor({ theme }: SkinRecolorEditorProps) {
     };
     setHistory([cloneSnapshot(initialSnap)]);
     setHistoryIdx(0);
+  }, []);
+
+  const handleCloseSkin = useCallback(() => {
+    clearPersistedSkinState();
+    setOriginalSkin(null);
+    setOriginalDataUrl('');
+    setEdits({});
+    setHistory([]);
+    setHistoryIdx(-1);
+    setHoveredClusterId(null);
+    setShowOriginal(false);
   }, []);
 
   // Re-render offscreen 64x64/64x32 skin canvas whenever pixels, edits, hover highlight, or compare toggle change
@@ -350,8 +462,12 @@ export function SkinRecolorEditor({ theme }: SkinRecolorEditorProps) {
     img.src = url;
   };
 
+  if (isHydrating) {
+    return <section className="mx-auto w-full max-w-[1680px] px-4 py-12 sm:px-6 2xl:px-8" />;
+  }
+
   return (
-    <section className="mx-auto max-w-6xl px-4 py-5 sm:px-6">
+    <section className="mx-auto w-full max-w-[1680px] px-4 py-5 sm:px-6 2xl:px-8">
       {!originalSkin ? (
         <SkinUploadZone onSkinLoaded={handleSkinLoaded} />
       ) : (
@@ -365,20 +481,36 @@ export function SkinRecolorEditor({ theme }: SkinRecolorEditorProps) {
             }}
           >
             {/* View Mode + Grouping Sensitivity */}
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => quickUploadRef.current?.click()}
-                className="flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold"
-                style={{
-                  backgroundColor: 'var(--bg-surface-subtle)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-primary)',
-                }}
-              >
-                <Upload className="h-3.5 w-3.5" />
-                <span>New Skin</span>
-              </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center">
+                <button
+                  type="button"
+                  onClick={() => quickUploadRef.current?.click()}
+                  className="flex cursor-pointer items-center gap-1.5 rounded-l-lg border border-r-0 px-2.5 py-1.5 text-xs font-semibold"
+                  style={{
+                    backgroundColor: 'var(--bg-surface-subtle)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>New Skin</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCloseSkin}
+                  title="Close saved skin"
+                  aria-label="Close saved skin"
+                  className="flex cursor-pointer items-center justify-center rounded-r-lg border px-2 py-1.5 text-xs transition-colors hover:text-rose-400"
+                  style={{
+                    backgroundColor: 'var(--bg-surface-subtle)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
 
               <input
                 ref={quickUploadRef}
@@ -529,7 +661,7 @@ export function SkinRecolorEditor({ theme }: SkinRecolorEditorProps) {
           </div>
 
           {/* Main Workspace Grid */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_340px]">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_340px] xl:grid-cols-[1fr_380px] 2xl:grid-cols-[1fr_430px]">
             {/* Left Stage: 3D Viewer & 2D Interactive Canvas */}
             <div
               className={`grid gap-4 ${
@@ -573,9 +705,7 @@ export function SkinRecolorEditor({ theme }: SkinRecolorEditorProps) {
             {/* Right Sidebar: Detected Color Groups */}
             <aside className="flex flex-col">
               <div className="mb-2 flex items-center justify-between px-1">
-                <div className="text-xs font-bold tracking-wide">
-                  Colors ({clusters.length})
-                </div>
+                <div className="text-xs font-bold tracking-wide">Colors ({clusters.length})</div>
                 {editedCount > 0 && (
                   <span className="text-xs font-semibold" style={{ color: 'var(--accent)' }}>
                     {editedCount} edited
@@ -583,7 +713,7 @@ export function SkinRecolorEditor({ theme }: SkinRecolorEditorProps) {
                 )}
               </div>
 
-              <div className="max-h-[600px] space-y-2 overflow-y-auto pr-1">
+              <div className="max-h-[620px] space-y-2 overflow-y-auto pr-1 xl:max-h-[720px] 2xl:max-h-[840px]">
                 {clusters.map((cluster) => {
                   const edit = edits[cluster.id] ?? createDefaultGroupEdit(cluster);
                   return (

@@ -47,7 +47,7 @@ export function HotbarSlot({
   const colTarget: number | 'offhand' = slotRef.slotType === 'offhand' ? 'offhand' : slotRef.index;
 
   const classes = [
-    'mc-slot group flex h-[58px] w-[58px] select-none items-center justify-center',
+    'mc-slot kb-hotbar-slot group flex select-none items-center justify-center',
     isPaintMode
       ? 'cursor-crosshair'
       : item
@@ -128,7 +128,7 @@ export function HotbarSlot({
             src={item.texture}
             alt={item.name}
             draggable={false}
-            className={`pixelated pointer-events-none h-10 w-10 transition-transform duration-100 group-hover:scale-110 ${
+            className={`pixelated kb-hotbar-icon pointer-events-none transition-transform duration-100 group-hover:scale-110 ${
               item.enchanted ? 'mc-enchanted-glint' : ''
             }`}
           />
