@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { FingerBar, type PaintFingerMode } from './FingerBar';
+import { guessFingerForKeybind } from './fingers';
 import { DEFAULT_KEYBINDS, DEFAULT_OFFHAND_KEYBIND, KITS_BY_ID } from './kits';
 import { KeybindsRow } from './KeybindsRow';
 import { KitRow } from './KitRow';
@@ -10,7 +12,7 @@ import {
   saveKeybindsState,
   swapKitSlots,
 } from './storage';
-import type { ItemCategory, KeybindsState, SlotRef, ThemeMode } from './types';
+import type { FingerId, ItemCategory, KeybindsState, SlotRef, ThemeMode } from './types';
 
 interface KeybindsPlannerProps {
   theme: ThemeMode;
@@ -25,6 +27,7 @@ export function KeybindsPlanner({ theme }: KeybindsPlannerProps) {
   const [hoveredCategory, setHoveredCategory] = useState<ItemCategory | null>(null);
   const [hoveredColIndex, setHoveredColIndex] = useState<number | null>(null);
   const [pinnedCategory, setPinnedCategory] = useState<ItemCategory | null>(null);
+  const [activePaint, setActivePaint] = useState<PaintFingerMode>(null);
   const [exporting, setExporting] = useState(false);
 
   // Auto-save state to localStorage on every change
@@ -32,11 +35,12 @@ export function KeybindsPlanner({ theme }: KeybindsPlannerProps) {
     saveKeybindsState(state);
   }, [state]);
 
-  // Esc clears slot selection
+  // Esc clears slot selection & paint mode
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setSelectedSlot(null);
+        setActivePaint(null);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -49,8 +53,15 @@ export function KeybindsPlanner({ theme }: KeybindsPlannerProps) {
     [state.kitOrder, hiddenSet],
   );
 
-  // Priority for alignment highlighting: dragging > pinned chip > hovered item
-  const activeHighlightCategory = dragCategory ?? pinnedCategory ?? hoveredCategory;
+  const hasAnyFinger = useMemo(
+    () => state.slotFingers.some(Boolean) || Boolean(state.offhandFinger),
+    [state.slotFingers, state.offhandFinger],
+  );
+
+  // Priority for alignment highlighting: dragging > pinned chip > hovered item (disabled during paint mode for clarity)
+  const activeHighlightCategory = activePaint
+    ? null
+    : (dragCategory ?? pinnedCategory ?? hoveredCategory);
 
   const performSwap = useCallback((from: SlotRef, to: SlotRef) => {
     if (from.kitId !== to.kitId) return;
@@ -88,11 +99,51 @@ export function KeybindsPlanner({ theme }: KeybindsPlannerProps) {
         setSelectedSlot(null);
         return;
       }
-      // Clicked a different row -> switch selection to that row
       setSelectedSlot(clicked);
     },
     [selectedSlot, performSwap],
   );
+
+  const handleSetColumnFinger = useCallback(
+    (target: number | 'offhand', finger: FingerId | null) => {
+      setState((prev) => {
+        if (target === 'offhand') {
+          return { ...prev, offhandFinger: finger, showFingerColors: true };
+        }
+        const nextFingers = [...prev.slotFingers];
+        nextFingers[target] = finger;
+        return { ...prev, slotFingers: nextFingers, showFingerColors: true };
+      });
+    },
+    [],
+  );
+
+  const handlePaintColumn = useCallback(
+    (target: number | 'offhand') => {
+      if (!activePaint) return;
+      const nextFinger: FingerId | null = activePaint === 'clear' ? null : activePaint;
+      handleSetColumnFinger(target, nextFinger);
+    },
+    [activePaint, handleSetColumnFinger],
+  );
+
+  const handleAutoAssignFingers = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      slotFingers: prev.keybinds.map((k) => guessFingerForKeybind(k)),
+      offhandFinger: guessFingerForKeybind(prev.offhandKeybind),
+      showFingerColors: true,
+    }));
+  }, []);
+
+  const handleClearFingers = useCallback(() => {
+    setActivePaint(null);
+    setState((prev) => ({
+      ...prev,
+      slotFingers: Array<FingerId | null>(9).fill(null),
+      offhandFinger: null,
+    }));
+  }, []);
 
   const handleDragStart = useCallback((ref: SlotRef, category: ItemCategory | null) => {
     setSelectedSlot(null);
@@ -180,17 +231,11 @@ export function KeybindsPlanner({ theme }: KeybindsPlannerProps) {
 
   const handleMoveKit = useCallback((kitId: string, direction: -1 | 1) => {
     setState((prev) => {
-      const hidden = new Set(prev.hiddenKitIds);
-      const visible = prev.kitOrder.filter((id) => !hidden.has(id));
-      const visIdx = visible.indexOf(kitId);
-      const swapVisIdx = visIdx + direction;
-      if (visIdx < 0 || swapVisIdx < 0 || swapVisIdx >= visible.length) return prev;
-
-      const swapKitId = visible[swapVisIdx];
+      const idx = prev.kitOrder.indexOf(kitId);
+      const swapIdx = idx + direction;
+      if (idx < 0 || swapIdx < 0 || swapIdx >= prev.kitOrder.length) return prev;
       const nextOrder = [...prev.kitOrder];
-      const a = nextOrder.indexOf(kitId);
-      const b = nextOrder.indexOf(swapKitId);
-      [nextOrder[a], nextOrder[b]] = [nextOrder[b], nextOrder[a]];
+      [nextOrder[idx], nextOrder[swapIdx]] = [nextOrder[swapIdx], nextOrder[idx]];
       return { ...prev, kitOrder: nextOrder };
     });
   }, []);
@@ -230,7 +275,7 @@ export function KeybindsPlanner({ theme }: KeybindsPlannerProps) {
 
   return (
     <section className="mx-auto max-w-5xl px-4 py-5 sm:px-6">
-      {/* Controls & Alignment Highlight Pills */}
+      {/* Streamlined Top Toolbar */}
       <PlannerToolbar
         kitOrder={state.kitOrder}
         hiddenKitIds={state.hiddenKitIds}
@@ -239,10 +284,28 @@ export function KeybindsPlanner({ theme }: KeybindsPlannerProps) {
         exporting={exporting}
         onToggleKitVisibility={handleToggleKitVisibility}
         onShowAllKits={handleShowAllKits}
+        onMoveKit={handleMoveKit}
         onToggleOffhand={() => setState((prev) => ({ ...prev, showOffhand: !prev.showOffhand }))}
         onTogglePinnedCategory={setPinnedCategory}
         onResetAllLayouts={handleResetAllLayouts}
+        onResetKeybinds={handleResetKeybinds}
+        onClearFingers={handleClearFingers}
         onExportPng={handleExportPng}
+      />
+
+      {/* Finger Color-Coding Bar */}
+      <FingerBar
+        activePaint={activePaint}
+        showFingerColors={state.showFingerColors}
+        hasAnyFinger={hasAnyFinger}
+        onSelectPaint={(mode) => {
+          setSelectedSlot(null);
+          setActivePaint(mode);
+        }}
+        onAutoAssign={handleAutoAssignFingers}
+        onToggleShowColors={() =>
+          setState((prev) => ({ ...prev, showFingerColors: !prev.showFingerColors }))
+        }
       />
 
       {/* Horizontally Scrollable Table Container on narrow screens; visible overflow on desktop so sticky Keybinds row pins to viewport bottom */}
@@ -281,12 +344,17 @@ export function KeybindsPlanner({ theme }: KeybindsPlannerProps) {
                     kit={kit}
                     layout={layout}
                     showOffhand={state.showOffhand}
+                    slotFingers={state.slotFingers}
+                    offhandFinger={state.offhandFinger}
+                    showFingerColors={state.showFingerColors}
+                    isPaintMode={activePaint !== null}
                     canMoveUp={idx > 0}
                     canMoveDown={idx < visibleKitIds.length - 1}
                     selectedSlot={selectedSlot}
                     dropTarget={dropTarget}
                     activeHighlightCategory={activeHighlightCategory}
                     onSelectSlot={handleSelectSlot}
+                    onPaintColumn={handlePaintColumn}
                     onDragStart={handleDragStart}
                     onDragOver={handleDragOver}
                     onDragLeave={handleDragLeave}
@@ -307,9 +375,14 @@ export function KeybindsPlanner({ theme }: KeybindsPlannerProps) {
             keybinds={state.keybinds}
             offhandKeybind={state.offhandKeybind}
             showOffhand={state.showOffhand}
+            slotFingers={state.slotFingers}
+            offhandFinger={state.offhandFinger}
+            showFingerColors={state.showFingerColors}
+            isPaintMode={activePaint !== null}
             hoveredColIndex={hoveredColIndex}
             onChangeKeybind={handleChangeKeybind}
-            onResetKeybinds={handleResetKeybinds}
+            onSetColumnFinger={handleSetColumnFinger}
+            onPaintColumn={handlePaintColumn}
           />
         </div>
       </div>

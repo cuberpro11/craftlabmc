@@ -116,6 +116,18 @@
   background-color: var(--mc-slot-bg-hover);
 }
 
+/* Full-column finger color highlight (preserves item sprite clarity in dark & light modes) */
+.mc-slot-finger {
+  background-color: color-mix(in srgb, var(--mc-slot-bg) 66%, var(--finger-color) 34%);
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--finger-color) 65%, transparent),
+    inset 0 -3px 0 var(--finger-color);
+}
+
+.mc-slot-finger:hover {
+  background-color: color-mix(in srgb, var(--mc-slot-bg-hover) 58%, var(--finger-color) 42%);
+}
+
 .mc-slot-selected {
   outline: 2px solid #facc15;
   outline-offset: -1px;
@@ -124,11 +136,16 @@
 }
 
 .mc-slot-aligned {
-  outline: 2px solid var(--highlight-ring);
+  outline: 2px solid #ffffff;
   outline-offset: -1px;
-  background-color: color-mix(in srgb, var(--mc-slot-bg) 68%, var(--highlight-ring) 32%);
-  box-shadow: 0 0 12px var(--highlight-bg);
+  box-shadow:
+    0 0 0 2px var(--highlight-ring),
+    0 0 14px var(--highlight-bg);
   z-index: 2;
+}
+
+.mc-slot-aligned:not(.mc-slot-finger) {
+  background-color: color-mix(in srgb, var(--mc-slot-bg) 68%, var(--highlight-ring) 32%);
 }
 
 .mc-slot-drop {
@@ -140,7 +157,7 @@
 }
 
 .mc-slot-dimmed {
-  opacity: 0.42;
+  opacity: 0.36;
 }
 
 /* Subtle enchanted item sheen */

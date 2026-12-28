@@ -1,15 +1,20 @@
+import type { CSSProperties } from 'react';
 import { Shield } from 'lucide-react';
+import { FINGERS_BY_ID } from './fingers';
 import { ITEMS } from './items';
-import type { ItemCategory, SlotRef } from './types';
+import type { FingerId, ItemCategory, SlotRef } from './types';
 
 interface HotbarSlotProps {
   slotRef: SlotRef;
   itemId: string | null;
+  fingerId: FingerId | null;
+  isPaintMode: boolean;
   isSelected: boolean;
   isDropTarget: boolean;
   isAlignedHighlight: boolean;
   isDimmed: boolean;
   onSelect: (ref: SlotRef) => void;
+  onPaintColumn: (colTarget: number | 'offhand') => void;
   onDragStart: (ref: SlotRef, itemCategory: ItemCategory | null) => void;
   onDragOver: (ref: SlotRef) => void;
   onDragLeave: (ref: SlotRef) => void;
@@ -21,11 +26,14 @@ interface HotbarSlotProps {
 export function HotbarSlot({
   slotRef,
   itemId,
+  fingerId,
+  isPaintMode,
   isSelected,
   isDropTarget,
   isAlignedHighlight,
   isDimmed,
   onSelect,
+  onPaintColumn,
   onDragStart,
   onDragOver,
   onDragLeave,
@@ -34,11 +42,18 @@ export function HotbarSlot({
   onHoverItem,
 }: HotbarSlotProps) {
   const item = itemId ? ITEMS[itemId] : null;
+  const finger = fingerId ? FINGERS_BY_ID[fingerId] : null;
   const colIndex = slotRef.slotType === 'offhand' ? 9 : slotRef.index;
+  const colTarget: number | 'offhand' = slotRef.slotType === 'offhand' ? 'offhand' : slotRef.index;
 
   const classes = [
     'mc-slot group flex h-[58px] w-[58px] select-none items-center justify-center',
-    item ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
+    isPaintMode
+      ? 'cursor-crosshair'
+      : item
+        ? 'cursor-grab active:cursor-grabbing'
+        : 'cursor-pointer',
+    finger ? 'mc-slot-finger' : '',
     isSelected ? 'mc-slot-selected' : '',
     isAlignedHighlight ? 'mc-slot-aligned' : '',
     isDropTarget ? 'mc-slot-drop' : '',
@@ -47,25 +62,42 @@ export function HotbarSlot({
     .filter(Boolean)
     .join(' ');
 
+  const slotStyle = finger
+    ? ({ '--finger-color': finger.color } as CSSProperties)
+    : undefined;
+
+  const handleActivate = () => {
+    if (isPaintMode) {
+      onPaintColumn(colTarget);
+    } else {
+      onSelect(slotRef);
+    }
+  };
+
   return (
     <div
       role="button"
       tabIndex={0}
+      style={slotStyle}
       aria-label={
         item
-          ? `${item.name} in ${slotRef.slotType === 'offhand' ? 'Offhand' : `Slot ${slotRef.index + 1}`}`
-          : `Empty ${slotRef.slotType === 'offhand' ? 'Offhand' : `Slot ${slotRef.index + 1}`}`
+          ? `${item.name} in ${slotRef.slotType === 'offhand' ? 'Offhand' : `Slot ${slotRef.index + 1}`}${
+              finger ? ` (${finger.label})` : ''
+            }`
+          : `Empty ${slotRef.slotType === 'offhand' ? 'Offhand' : `Slot ${slotRef.index + 1}`}${
+              finger ? ` (${finger.label})` : ''
+            }`
       }
-      draggable={Boolean(item)}
-      onClick={() => onSelect(slotRef)}
+      draggable={!isPaintMode && Boolean(item)}
+      onClick={handleActivate}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          onSelect(slotRef);
+          handleActivate();
         }
       }}
       onDragStart={(e) => {
-        if (!item) {
+        if (isPaintMode || !item) {
           e.preventDefault();
           return;
         }
@@ -74,12 +106,14 @@ export function HotbarSlot({
         onDragStart(slotRef, item.category);
       }}
       onDragOver={(e) => {
+        if (isPaintMode) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
         onDragOver(slotRef);
       }}
       onDragLeave={() => onDragLeave(slotRef)}
       onDrop={(e) => {
+        if (isPaintMode) return;
         e.preventDefault();
         onDrop(slotRef);
       }}
@@ -100,7 +134,7 @@ export function HotbarSlot({
           />
           {item.badge && (
             <span
-              className="font-pixel pointer-events-none absolute right-[3px] bottom-[2px] text-[9px] leading-none"
+              className="font-pixel pointer-events-none absolute right-[3px] bottom-[3px] text-[9px] leading-none"
               style={{
                 color: item.badgeColor ?? '#ffffff',
                 textShadow: '1px 1px 0 #000, -1px 0 0 #000, 0 1px 0 #000',
@@ -114,12 +148,17 @@ export function HotbarSlot({
             className="pointer-events-none absolute -top-9 left-1/2 z-40 hidden -translate-x-1/2 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-semibold shadow-lg group-hover:block"
             style={{
               backgroundColor: '#0e1118',
-              borderColor: '#3b2d6b',
+              borderColor: finger ? finger.color : '#3b2d6b',
               color: '#f8fafc',
               boxShadow: '0 4px 14px rgba(0,0,0,0.45)',
             }}
           >
             {item.name}
+            {finger && (
+              <span className="ml-1.5" style={{ color: finger.color }}>
+                · {finger.label}
+              </span>
+            )}
           </div>
         </>
       ) : slotRef.slotType === 'offhand' ? (

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { guessFingerForKeybind } from '../fingers';
 import { MCPVP_KITS } from '../kits';
 import {
   createDefaultState,
@@ -98,5 +99,44 @@ describe('MC Toolkit Keybinds state & utilities', () => {
     expect(formatWheelDirection(-100)).toBe('MWU');
     expect(formatWheelDirection(100)).toBe('MWD');
     expect(formatWheelDirection(0)).toBeNull();
+  });
+
+  it('auto-guesses fingers cleanly for keyboard, thumb, pinky, and mouse binds', () => {
+    expect(guessFingerForKeybind('1')).toBe('ring');
+    expect(guessFingerForKeybind('2')).toBe('ring');
+    expect(guessFingerForKeybind('3')).toBe('middle');
+    expect(guessFingerForKeybind('4')).toBe('index');
+    expect(guessFingerForKeybind('R')).toBe('index');
+    expect(guessFingerForKeybind('F')).toBe('index');
+    expect(guessFingerForKeybind('C')).toBe('thumb');
+    expect(guessFingerForKeybind('V')).toBe('thumb');
+    expect(guessFingerForKeybind('TAB')).toBe('pinky');
+    expect(guessFingerForKeybind('CAPS')).toBe('pinky');
+    expect(guessFingerForKeybind('MB4')).toBe('mouse');
+    expect(guessFingerForKeybind('MB5')).toBe('mouse');
+    expect(guessFingerForKeybind('MWU')).toBe('mouse');
+  });
+
+  it('migrates legacy saved state without finger fields and filters invalid finger ids', () => {
+    const legacy = {
+      version: 2,
+      keybinds: ['1', '2', '3', '4', 'R', 'V', 'C', 'MB4', 'MB5'],
+      offhandKeybind: 'F',
+      showOffhand: true,
+    };
+    const migrated = sanitizeState(legacy);
+    expect(migrated.slotFingers).toEqual(Array(9).fill(null));
+    expect(migrated.offhandFinger).toBeNull();
+    expect(migrated.showFingerColors).toBe(true);
+
+    const withInvalid = sanitizeState({
+      ...migrated,
+      slotFingers: ['pinky', 'invalid_finger', 'middle', null, 'index', 'thumb', 'mouse', null, null],
+      offhandFinger: 'index',
+    });
+    expect(withInvalid.slotFingers[0]).toBe('pinky');
+    expect(withInvalid.slotFingers[1]).toBeNull();
+    expect(withInvalid.slotFingers[6]).toBe('mouse');
+    expect(withInvalid.offhandFinger).toBe('index');
   });
 });

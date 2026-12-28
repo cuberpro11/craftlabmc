@@ -1,6 +1,7 @@
+import { FINGERS, FINGERS_BY_ID } from './fingers';
 import { ITEMS } from './items';
 import { KITS_BY_ID } from './kits';
-import type { KeybindsState, ThemeMode } from './types';
+import type { FingerId, KeybindsState, ThemeMode } from './types';
 
 interface ExportOptions {
   state: KeybindsState;
@@ -34,7 +35,19 @@ function roundRectPath(
   ctx.closePath();
 }
 
-export async function exportKeybindsPng({ state, visibleKitIds, theme }: ExportOptions): Promise<void> {
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+export async function exportKeybindsPng({
+  state,
+  visibleKitIds,
+  theme,
+}: ExportOptions): Promise<void> {
   const isDark = theme === 'dark';
   const palette = isDark
     ? {
@@ -98,10 +111,22 @@ export async function exportKeybindsPng({ state, visibleKitIds, theme }: ExportO
     }),
   );
 
+  // Determine which fingers are actively used for the legend
+  const usedFingerIds = new Set<FingerId>();
+  if (state.showFingerColors) {
+    for (const f of state.slotFingers) {
+      if (f) usedFingerIds.add(f);
+    }
+    if (state.showOffhand && state.offhandFinger) {
+      usedFingerIds.add(state.offhandFinger);
+    }
+  }
+  const hasFingerLegend = usedFingerIds.size > 0;
+
   // Layout geometry (CSS px, rendered at 2x HiDPI)
   const padX = 28;
   const padY = 26;
-  const headerH = 44;
+  const headerH = hasFingerLegend ? 54 : 44;
   const labelW = 204;
   const gap = 14;
   const slotSize = 54;
@@ -111,7 +136,7 @@ export async function exportKeybindsPng({ state, visibleKitIds, theme }: ExportO
   const offhandW = slotSize + framePad * 2;
   const rowH = slotSize + framePad * 2 + 14;
   const rowGap = 8;
-  const keyRowH = 62;
+  const keyRowH = hasFingerLegend ? 78 : 62;
 
   const contentW = labelW + gap + hotbarW + (state.showOffhand ? gap + offhandW : 0);
   const width = contentW + padX * 2;
@@ -143,10 +168,46 @@ export async function exportKeybindsPng({ state, visibleKitIds, theme }: ExportO
   ctx.textBaseline = 'top';
   ctx.fillText('CraftLab — PvP Keybinds', padX, padY);
 
-  // Draw a single beveled Minecraft slot + item
-  const drawSlot = (x: number, y: number, itemId: string | null) => {
+  // Compact Finger Legend on the right side of header
+  if (hasFingerLegend) {
+    const activeFingers = FINGERS.filter((f) => usedFingerIds.has(f.id));
+    ctx.font = '600 11px Inter, system-ui, sans-serif';
+    let lx = width - padX;
+    for (let i = activeFingers.length - 1; i >= 0; i--) {
+      const f = activeFingers[i];
+      const textW = ctx.measureText(f.label).width;
+      const pillW = textW + 24;
+      lx -= pillW;
+      roundRectPath(ctx, lx, padY + 1, pillW, 22, 6);
+      ctx.fillStyle = hexToRgba(f.color, isDark ? 0.2 : 0.16);
+      ctx.fill();
+      ctx.strokeStyle = hexToRgba(f.color, 0.65);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(lx + 10, padY + 12, 4, 0, Math.PI * 2);
+      ctx.fillStyle = f.color;
+      ctx.fill();
+
+      ctx.fillStyle = palette.textPrimary;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(f.label, lx + 18, padY + 12);
+      ctx.textBaseline = 'top';
+      lx -= 8;
+    }
+  }
+
+  // Draw a single beveled Minecraft slot + optional finger column tint + item
+  const drawSlot = (x: number, y: number, itemId: string | null, fingerId: FingerId | null) => {
     ctx.fillStyle = palette.slotBg;
     ctx.fillRect(x, y, slotSize, slotSize);
+
+    const finger = state.showFingerColors && fingerId ? FINGERS_BY_ID[fingerId] : null;
+    if (finger) {
+      ctx.fillStyle = hexToRgba(finger.color, isDark ? 0.34 : 0.36);
+      ctx.fillRect(x, y, slotSize, slotSize);
+    }
 
     // Top & Left dark bevel
     ctx.fillStyle = palette.slotDark;
@@ -157,6 +218,14 @@ export async function exportKeybindsPng({ state, visibleKitIds, theme }: ExportO
     ctx.fillStyle = palette.slotLight;
     ctx.fillRect(x, y + slotSize - 2, slotSize, 2);
     ctx.fillRect(x + slotSize - 2, y, 2, slotSize);
+
+    if (finger) {
+      ctx.strokeStyle = hexToRgba(finger.color, 0.72);
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x + 2.5, y + 2.5, slotSize - 5, slotSize - 5);
+      ctx.fillStyle = finger.color;
+      ctx.fillRect(x + 2, y + slotSize - 5, slotSize - 4, 3);
+    }
 
     if (!itemId) return;
     const item = ITEMS[itemId];
@@ -175,9 +244,9 @@ export async function exportKeybindsPng({ state, visibleKitIds, theme }: ExportO
       ctx.textAlign = 'right';
       ctx.textBaseline = 'bottom';
       ctx.fillStyle = '#000000';
-      ctx.fillText(item.badge, x + slotSize - 4, y + slotSize - 3);
+      ctx.fillText(item.badge, x + slotSize - 4, y + slotSize - 5);
       ctx.fillStyle = item.badgeColor ?? '#ffffff';
-      ctx.fillText(item.badge, x + slotSize - 5, y + slotSize - 4);
+      ctx.fillText(item.badge, x + slotSize - 5, y + slotSize - 6);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
     }
@@ -238,13 +307,13 @@ export async function exportKeybindsPng({ state, visibleKitIds, theme }: ExportO
     drawHotbarFrame(hotbarX, frameY, hotbarW, frameH);
     for (let i = 0; i < 9; i++) {
       const sx = hotbarX + framePad + i * (slotSize + slotGap);
-      drawSlot(sx, frameY + framePad, layout.hotbar[i]);
+      drawSlot(sx, frameY + framePad, layout.hotbar[i], state.slotFingers[i]);
     }
 
     // Optional Offhand
     if (state.showOffhand) {
       drawHotbarFrame(offhandX, frameY, offhandW, frameH);
-      drawSlot(offhandX + framePad, frameY + framePad, layout.offhand);
+      drawSlot(offhandX + framePad, frameY + framePad, layout.offhand, state.offhandFinger);
     }
 
     curY += rowH + rowGap;
@@ -265,35 +334,54 @@ export async function exportKeybindsPng({ state, visibleKitIds, theme }: ExportO
   ctx.fillText('Keybinds', padX + 10, keyY + Math.round(keyRowH / 2));
   ctx.textBaseline = 'top';
 
-  const drawKeycap = (x: number, label: string) => {
+  const drawKeycap = (x: number, label: string, fingerId: FingerId | null) => {
+    const finger = state.showFingerColors && fingerId ? FINGERS_BY_ID[fingerId] : null;
+    const capTop = hasFingerLegend ? keyY + 11 : keyY + 13;
+
     // Shadow
-    roundRectPath(ctx, x + 2, keyY + 16, slotSize - 4, 34, 6);
+    roundRectPath(ctx, x + 2, capTop + 3, slotSize - 4, 34, 6);
     ctx.fillStyle = palette.keyShadow;
     ctx.fill();
 
     // Cap
-    roundRectPath(ctx, x + 2, keyY + 13, slotSize - 4, 34, 6);
-    ctx.fillStyle = palette.keyBg;
+    roundRectPath(ctx, x + 2, capTop, slotSize - 4, 34, 6);
+    ctx.fillStyle = finger ? hexToRgba(finger.color, isDark ? 0.22 : 0.18) : palette.keyBg;
     ctx.fill();
-    ctx.strokeStyle = palette.keyBorder;
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = finger ? finger.color : palette.keyBorder;
+    ctx.lineWidth = finger ? 1.5 : 1;
     ctx.stroke();
 
     ctx.fillStyle = palette.textPrimary;
     ctx.font = '700 12px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, x + slotSize / 2, keyY + 30);
+    ctx.fillText(label, x + slotSize / 2, capTop + 17);
+
+    // Finger pill underneath keycap
+    if (finger) {
+      const pillY = capTop + 40;
+      roundRectPath(ctx, x + 2, pillY, slotSize - 4, 16, 4);
+      ctx.fillStyle = hexToRgba(finger.color, isDark ? 0.24 : 0.18);
+      ctx.fill();
+      ctx.strokeStyle = hexToRgba(finger.color, 0.65);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = isDark ? finger.color : palette.textPrimary;
+      ctx.font = '700 9px Inter, system-ui, sans-serif';
+      ctx.fillText(finger.shortLabel, x + slotSize / 2, pillY + 8.5);
+    }
+
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
   };
 
   for (let i = 0; i < 9; i++) {
     const sx = hotbarX + framePad + i * (slotSize + slotGap);
-    drawKeycap(sx, state.keybinds[i]);
+    drawKeycap(sx, state.keybinds[i], state.slotFingers[i]);
   }
   if (state.showOffhand) {
-    drawKeycap(offhandX + framePad, state.offhandKeybind);
+    drawKeycap(offhandX + framePad, state.offhandKeybind, state.offhandFinger);
   }
 
   // Trigger download

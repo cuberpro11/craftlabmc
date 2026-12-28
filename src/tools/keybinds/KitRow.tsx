@@ -1,18 +1,24 @@
-import { ArrowDown, ArrowUp, EyeOff, RotateCcw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, EyeOff, MoreHorizontal, RotateCcw } from 'lucide-react';
 import { HotbarSlot } from './HotbarSlot';
 import { ITEMS } from './items';
-import type { ItemCategory, KitDefinition, KitLayout, SlotRef } from './types';
+import type { FingerId, ItemCategory, KitDefinition, KitLayout, SlotRef } from './types';
 
 interface KitRowProps {
   kit: KitDefinition;
   layout: KitLayout;
   showOffhand: boolean;
+  slotFingers: (FingerId | null)[];
+  offhandFinger: FingerId | null;
+  showFingerColors: boolean;
+  isPaintMode: boolean;
   canMoveUp: boolean;
   canMoveDown: boolean;
   selectedSlot: SlotRef | null;
   dropTarget: SlotRef | null;
   activeHighlightCategory: ItemCategory | null;
   onSelectSlot: (ref: SlotRef) => void;
+  onPaintColumn: (colTarget: number | 'offhand') => void;
   onDragStart: (ref: SlotRef, category: ItemCategory | null) => void;
   onDragOver: (ref: SlotRef) => void;
   onDragLeave: (ref: SlotRef) => void;
@@ -32,12 +38,17 @@ export function KitRow({
   kit,
   layout,
   showOffhand,
+  slotFingers,
+  offhandFinger,
+  showFingerColors,
+  isPaintMode,
   canMoveUp,
   canMoveDown,
   selectedSlot,
   dropTarget,
   activeHighlightCategory,
   onSelectSlot,
+  onPaintColumn,
   onDragStart,
   onDragOver,
   onDragLeave,
@@ -48,6 +59,27 @@ export function KitRow({
   onHideKit,
   onResetKit,
 }: KitRowProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [menuOpen]);
+
   const iconItem = ITEMS[kit.iconItemId];
   const gridClass = showOffhand ? 'keybind-grid-10' : 'keybind-grid-9';
 
@@ -58,17 +90,25 @@ export function KitRow({
       activeHighlightCategory && item && item.category === activeHighlightCategory,
     );
     const isDimmed = Boolean(activeHighlightCategory && !matchesHighlight);
+    const fingerId = showFingerColors
+      ? slotType === 'offhand'
+        ? offhandFinger
+        : slotFingers[index]
+      : null;
 
     return (
       <HotbarSlot
         key={`${slotType}-${index}`}
         slotRef={slotRef}
         itemId={itemId}
+        fingerId={fingerId}
+        isPaintMode={isPaintMode}
         isSelected={isSameSlot(selectedSlot, slotRef)}
         isDropTarget={isSameSlot(dropTarget, slotRef)}
         isAlignedHighlight={matchesHighlight}
         isDimmed={isDimmed}
         onSelect={onSelectSlot}
+        onPaintColumn={onPaintColumn}
         onDragStart={onDragStart}
         onDragOver={onDragOver}
         onDragLeave={onDragLeave}
@@ -87,7 +127,7 @@ export function KitRow({
         borderColor: 'var(--border-subtle)',
       }}
     >
-      {/* Kit Label & Quick Row Controls */}
+      {/* Kit Label & Clean Single Hover Menu */}
       <div className="flex items-center justify-between gap-2 pr-1">
         <div className="flex min-w-0 items-center gap-2.5">
           <div
@@ -106,50 +146,77 @@ export function KitRow({
           </div>
         </div>
 
-        {/* Subtle row actions visible on hover/focus */}
-        <div className="flex shrink-0 flex-col gap-0.5 opacity-35 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100">
-          <div className="flex items-center gap-0.5">
-            <button
-              type="button"
-              disabled={!canMoveUp}
-              onClick={() => onMoveKit(kit.id, -1)}
-              title="Move kit up"
-              aria-label={`Move ${kit.name} up`}
-              className="cursor-pointer rounded p-0.5 hover:bg-black/10 disabled:cursor-not-allowed disabled:opacity-25 dark:hover:bg-white/10"
+        <div className="relative shrink-0" ref={menuRef}>
+          <button
+            type="button"
+            aria-expanded={menuOpen}
+            aria-label={`${kit.name} options`}
+            title={`${kit.name} options`}
+            onClick={() => setMenuOpen((o) => !o)}
+            className={`cursor-pointer rounded-md p-1.5 transition-opacity hover:bg-black/10 dark:hover:bg-white/10 ${
+              menuOpen ? 'opacity-100' : 'opacity-0 group-hover/row:opacity-100 focus:opacity-100'
+            }`}
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            <MoreHorizontal className="h-4 w-4" />
+          </button>
+
+          {menuOpen && (
+            <div
+              className="absolute top-full right-0 z-40 mt-1 w-40 rounded-xl border p-1 shadow-2xl"
+              style={{
+                backgroundColor: 'var(--bg-surface-elevated)',
+                borderColor: 'var(--border-strong)',
+              }}
             >
-              <ArrowUp className="h-3 w-3" />
-            </button>
-            <button
-              type="button"
-              disabled={!canMoveDown}
-              onClick={() => onMoveKit(kit.id, 1)}
-              title="Move kit down"
-              aria-label={`Move ${kit.name} down`}
-              className="cursor-pointer rounded p-0.5 hover:bg-black/10 disabled:cursor-not-allowed disabled:opacity-25 dark:hover:bg-white/10"
-            >
-              <ArrowDown className="h-3 w-3" />
-            </button>
-          </div>
-          <div className="flex items-center gap-0.5">
-            <button
-              type="button"
-              onClick={() => onResetKit(kit.id)}
-              title={`Reset ${kit.name} to default`}
-              aria-label={`Reset ${kit.name}`}
-              className="cursor-pointer rounded p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
-            >
-              <RotateCcw className="h-3 w-3" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onHideKit(kit.id)}
-              title={`Hide ${kit.name}`}
-              aria-label={`Hide ${kit.name}`}
-              className="cursor-pointer rounded p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
-            >
-              <EyeOff className="h-3 w-3" />
-            </button>
-          </div>
+              <button
+                type="button"
+                disabled={!canMoveUp}
+                onClick={() => {
+                  onMoveKit(kit.id, -1);
+                  setMenuOpen(false);
+                }}
+                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-35 dark:hover:bg-white/5"
+              >
+                <ArrowUp className="h-3.5 w-3.5" />
+                <span>Move Up</span>
+              </button>
+              <button
+                type="button"
+                disabled={!canMoveDown}
+                onClick={() => {
+                  onMoveKit(kit.id, 1);
+                  setMenuOpen(false);
+                }}
+                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-35 dark:hover:bg-white/5"
+              >
+                <ArrowDown className="h-3.5 w-3.5" />
+                <span>Move Down</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onResetKit(kit.id);
+                  setMenuOpen(false);
+                }}
+                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/5"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Reset Kit</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onHideKit(kit.id);
+                  setMenuOpen(false);
+                }}
+                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold text-rose-400 hover:bg-black/5 dark:hover:bg-white/5"
+              >
+                <EyeOff className="h-3.5 w-3.5" />
+                <span>Hide Kit</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

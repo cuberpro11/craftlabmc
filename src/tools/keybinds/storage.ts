@@ -1,5 +1,6 @@
+import { isValidFingerId } from './fingers';
 import { DEFAULT_KEYBINDS, DEFAULT_OFFHAND_KEYBIND, KITS_BY_ID, MCPVP_KITS } from './kits';
-import type { KeybindsState, KitLayout, SlotRef, ThemeMode } from './types';
+import type { FingerId, KeybindsState, KitLayout, SlotRef, ThemeMode } from './types';
 
 export const STORAGE_KEY = 'mc-toolkit:keybinds:v1';
 export const LAYOUT_SCHEMA_VERSION = 2;
@@ -26,6 +27,9 @@ export function createDefaultState(): KeybindsState {
     keybinds: [...DEFAULT_KEYBINDS],
     offhandKeybind: DEFAULT_OFFHAND_KEYBIND,
     showOffhand: true,
+    slotFingers: Array<FingerId | null>(9).fill(null),
+    offhandFinger: null,
+    showFingerColors: true,
     kitOrder: MCPVP_KITS.map((k) => k.id),
     hiddenKitIds: [],
     layouts,
@@ -49,7 +53,9 @@ export function sanitizeState(raw: unknown): KeybindsState {
 
   const keybinds =
     Array.isArray(data.keybinds) && data.keybinds.length === 9
-      ? data.keybinds.map((k, i) => (typeof k === 'string' && k.trim() ? k.trim().slice(0, 8) : DEFAULT_KEYBINDS[i]))
+      ? data.keybinds.map((k, i) =>
+          typeof k === 'string' && k.trim() ? k.trim().slice(0, 8) : DEFAULT_KEYBINDS[i],
+        )
       : fallback.keybinds;
 
   const offhandKeybind =
@@ -57,7 +63,20 @@ export function sanitizeState(raw: unknown): KeybindsState {
       ? data.offhandKeybind.trim().slice(0, 8)
       : fallback.offhandKeybind;
 
-  const showOffhand = typeof data.showOffhand === 'boolean' ? data.showOffhand : fallback.showOffhand;
+  const showOffhand =
+    typeof data.showOffhand === 'boolean' ? data.showOffhand : fallback.showOffhand;
+
+  const slotFingers: (FingerId | null)[] =
+    Array.isArray(data.slotFingers) && data.slotFingers.length === 9
+      ? data.slotFingers.map((f) => (isValidFingerId(f) ? f : null))
+      : fallback.slotFingers;
+
+  const offhandFinger: FingerId | null = isValidFingerId(data.offhandFinger)
+    ? data.offhandFinger
+    : null;
+
+  const showFingerColors =
+    typeof data.showFingerColors === 'boolean' ? data.showFingerColors : fallback.showFingerColors;
 
   const validKitIds = new Set(MCPVP_KITS.map((k) => k.id));
   const seen = new Set<string>();
@@ -105,6 +124,9 @@ export function sanitizeState(raw: unknown): KeybindsState {
     keybinds,
     offhandKeybind,
     showOffhand,
+    slotFingers,
+    offhandFinger,
+    showFingerColors,
     kitOrder,
     hiddenKitIds,
     layouts,

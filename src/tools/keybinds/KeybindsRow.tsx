@@ -1,14 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, Pencil, RotateCcw } from 'lucide-react';
+import { Keyboard, X } from 'lucide-react';
+import { FINGERS, FINGERS_BY_ID } from './fingers';
 import { formatKeyboardEvent, formatMouseButton, formatWheelDirection } from './storage';
+import type { FingerId } from './types';
 
 interface KeybindsRowProps {
   keybinds: string[];
   offhandKeybind: string;
   showOffhand: boolean;
+  slotFingers: (FingerId | null)[];
+  offhandFinger: FingerId | null;
+  showFingerColors: boolean;
+  isPaintMode: boolean;
   hoveredColIndex: number | null;
   onChangeKeybind: (index: number | 'offhand', value: string) => void;
-  onResetKeybinds: () => void;
+  onSetColumnFinger: (target: number | 'offhand', finger: FingerId | null) => void;
+  onPaintColumn: (target: number | 'offhand') => void;
 }
 
 type KeyTarget = number | 'offhand';
@@ -17,14 +24,21 @@ export function KeybindsRow({
   keybinds,
   offhandKeybind,
   showOffhand,
+  slotFingers,
+  offhandFinger,
+  showFingerColors,
+  isPaintMode,
   hoveredColIndex,
   onChangeKeybind,
-  onResetKeybinds,
+  onSetColumnFinger,
+  onPaintColumn,
 }: KeybindsRowProps) {
   const [listeningTarget, setListeningTarget] = useState<KeyTarget | null>(null);
   const [typingTarget, setTypingTarget] = useState<KeyTarget | null>(null);
+  const [pickerTarget, setPickerTarget] = useState<KeyTarget | null>(null);
   const [draftValue, setDraftValue] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
 
   // Focus inline input when entering direct-type mode
   useEffect(() => {
@@ -33,6 +47,25 @@ export function KeybindsRow({
       inputRef.current?.select();
     }
   }, [typingTarget]);
+
+  // Close finger picker popover on outside click or Esc
+  useEffect(() => {
+    if (pickerTarget === null) return;
+    const onOutside = (e: MouseEvent) => {
+      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) {
+        setPickerTarget(null);
+      }
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPickerTarget(null);
+    };
+    window.addEventListener('mousedown', onOutside);
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      window.removeEventListener('mousedown', onOutside);
+      window.removeEventListener('keydown', onEsc);
+    };
+  }, [pickerTarget]);
 
   // Global listener while click-to-record is active
   useEffect(() => {
@@ -53,8 +86,6 @@ export function KeybindsRow({
     };
 
     const handleMouseDown = (e: MouseEvent) => {
-      // Allow clicking pencil edit button or another keycap without binding LMB accidentally,
-      // while capturing MB4/MB5/MMB/RMB anywhere immediately!
       if (e.button === 0) {
         const targetEl = e.target as HTMLElement | null;
         if (targetEl?.closest('[data-keycap-control="true"]')) {
@@ -107,6 +138,7 @@ export function KeybindsRow({
 
   const startTyping = (target: KeyTarget, currentVal: string) => {
     setListeningTarget(null);
+    setPickerTarget(null);
     setTypingTarget(target);
     setDraftValue(currentVal);
   };
@@ -120,13 +152,22 @@ export function KeybindsRow({
     setTypingTarget(null);
   };
 
-  const renderKeyCell = (target: KeyTarget, value: string, slotLabel: string, colIdx: number) => {
+  const renderKeyCell = (
+    target: KeyTarget,
+    value: string,
+    slotLabel: string,
+    colIdx: number,
+    assignedFingerId: FingerId | null,
+  ) => {
     const isListening = listeningTarget === target;
     const isTyping = typingTarget === target;
+    const isPickerOpen = pickerTarget === target;
     const isColHovered = hoveredColIndex === colIdx;
+    const finger = showFingerColors && assignedFingerId ? FINGERS_BY_ID[assignedFingerId] : null;
+    const rawFinger = assignedFingerId ? FINGERS_BY_ID[assignedFingerId] : null;
 
     return (
-      <div key={String(target)} className="relative flex w-[58px] flex-col items-center">
+      <div key={String(target)} className="relative flex w-[58px] flex-col items-center gap-1.5">
         {isTyping ? (
           <input
             ref={inputRef}
@@ -154,48 +195,157 @@ export function KeybindsRow({
             }}
           />
         ) : (
-          <div className="group/key relative w-[56px]">
-            <button
-              type="button"
-              data-keycap-control="true"
-              onClick={() => {
-                setTypingTarget(null);
-                setListeningTarget((prev) => (prev === target ? null : target));
-              }}
-              onDoubleClick={() => startTyping(target, value)}
-              title={
-                isListening
-                  ? 'Press any key, mouse button (MB4/MB5/MMB), or scroll wheel. Esc to cancel.'
-                  : 'Click to press any key/mouse button, or click pencil to type manually'
+          <button
+            type="button"
+            data-keycap-control="true"
+            onClick={() => {
+              if (isPaintMode) {
+                onPaintColumn(target);
+                return;
               }
-              className={`mc-keycap font-mono-key flex h-10 w-full cursor-pointer items-center justify-center rounded-md px-1 text-xs font-bold tracking-tight ${
-                isListening ? 'mc-keycap-listening' : ''
-              } ${isColHovered ? 'mc-keycap-col-active' : ''}`}
-              style={{ color: isListening ? '#facc15' : 'var(--text-primary)' }}
-            >
-              <span className="truncate">{isListening ? '...' : value}</span>
-            </button>
-
-            <button
-              type="button"
-              data-keycap-control="true"
-              onClick={(e) => {
-                e.stopPropagation();
-                startTyping(target, value);
-              }}
-              title={`Type custom label for ${slotLabel}`}
-              aria-label={`Type custom keybind for ${slotLabel}`}
-              className="absolute -top-1.5 -right-1.5 flex h-4 w-4 cursor-pointer items-center justify-center rounded-full border opacity-0 shadow-sm transition-opacity group-hover/key:opacity-100 focus:opacity-100"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                borderColor: 'var(--border-strong)',
-                color: 'var(--text-secondary)',
-              }}
-            >
-              <Pencil className="h-2.5 w-2.5" />
-            </button>
-          </div>
+              setTypingTarget(null);
+              setPickerTarget(null);
+              setListeningTarget((prev) => (prev === target ? null : target));
+            }}
+            onDoubleClick={() => {
+              if (isPaintMode) return;
+              startTyping(target, value);
+            }}
+            title={
+              isPaintMode
+                ? `Click to paint ${slotLabel} column`
+                : isListening
+                  ? 'Press any key, mouse button, or scroll wheel (Esc to cancel)'
+                  : 'Click to bind key/mouse · Double-click to type'
+            }
+            className={`mc-keycap font-mono-key flex h-10 w-[56px] items-center justify-center rounded-md px-1 text-xs font-bold tracking-tight ${
+              isPaintMode ? 'cursor-crosshair' : 'cursor-pointer'
+            } ${isListening ? 'mc-keycap-listening' : ''} ${
+              isColHovered ? 'mc-keycap-col-active' : ''
+            }`}
+            style={{
+              color: isListening ? '#facc15' : 'var(--text-primary)',
+              borderColor: !isListening && finger ? finger.color : undefined,
+              backgroundColor:
+                !isListening && finger
+                  ? `color-mix(in srgb, var(--mc-keycap-bg) 76%, ${finger.color} 24%)`
+                  : undefined,
+            }}
+          >
+            <span className="truncate">{isListening ? '...' : value}</span>
+          </button>
         )}
+
+        {/* Clickable Finger Pill directly beneath each keycap */}
+        <div className="relative w-[56px]" ref={isPickerOpen ? pickerRef : undefined}>
+          <button
+            type="button"
+            data-keycap-control="true"
+            onClick={() => {
+              if (isPaintMode) {
+                onPaintColumn(target);
+                return;
+              }
+              setListeningTarget(null);
+              setTypingTarget(null);
+              setPickerTarget((prev) => (prev === target ? null : target));
+            }}
+            aria-label={`Assign finger for ${slotLabel}`}
+            title={
+              rawFinger
+                ? `${rawFinger.label} — click to change finger`
+                : `Assign finger to ${slotLabel}`
+            }
+            className={`flex h-5 w-full items-center justify-center gap-1 rounded text-[10px] font-bold transition-colors ${
+              isPaintMode ? 'cursor-crosshair' : 'cursor-pointer'
+            }`}
+            style={
+              rawFinger
+                ? {
+                    backgroundColor: `color-mix(in srgb, ${rawFinger.color} ${
+                      showFingerColors ? '22%' : '10%'
+                    }, var(--bg-surface-subtle))`,
+                    color: showFingerColors ? rawFinger.color : 'var(--text-muted)',
+                    border: `1px solid color-mix(in srgb, ${rawFinger.color} ${
+                      showFingerColors ? '55%' : '25%'
+                    }, transparent)`,
+                  }
+                : {
+                    backgroundColor: 'transparent',
+                    color: 'var(--text-muted)',
+                    border: '1px dashed var(--border-subtle)',
+                  }
+            }
+          >
+            {rawFinger ? (
+              <>
+                <span
+                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: rawFinger.color }}
+                />
+                <span className="truncate">{rawFinger.shortLabel}</span>
+              </>
+            ) : (
+              <span>+</span>
+            )}
+          </button>
+
+          {/* Compact Finger Selector Popover above keycap */}
+          {isPickerOpen && (
+            <div
+              className="absolute bottom-full left-1/2 z-50 mb-2 w-40 -translate-x-1/2 rounded-xl border p-1.5 shadow-2xl"
+              style={{
+                backgroundColor: 'var(--bg-surface-elevated)',
+                borderColor: 'var(--border-strong)',
+              }}
+            >
+              <div className="space-y-0.5">
+                {FINGERS.map((f) => {
+                  const selected = assignedFingerId === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => {
+                        onSetColumnFinger(target, selected ? null : f.id);
+                        setPickerTarget(null);
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-semibold transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                      style={
+                        selected
+                          ? {
+                              backgroundColor: `color-mix(in srgb, ${f.color} 20%, transparent)`,
+                              color: 'var(--text-primary)',
+                            }
+                          : { color: 'var(--text-secondary)' }
+                      }
+                    >
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: f.color }}
+                      />
+                      <span>{f.label}</span>
+                    </button>
+                  );
+                })}
+                {assignedFingerId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSetColumnFinger(target, null);
+                      setPickerTarget(null);
+                    }}
+                    className="mt-1 flex w-full cursor-pointer items-center gap-2 border-t px-2 pt-1.5 pb-1 text-left text-xs font-semibold text-rose-400 hover:opacity-80"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <X className="h-3 w-3" />
+                    <span>Clear</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     );
   };
@@ -204,14 +354,14 @@ export function KeybindsRow({
 
   return (
     <div
-      className="sticky bottom-0 z-20 mt-3 rounded-xl border px-3 py-3 shadow-xl backdrop-blur-md"
+      className="sticky bottom-0 z-20 mt-3 rounded-xl border px-3 py-2.5 shadow-xl backdrop-blur-md"
       style={{
         backgroundColor: 'var(--mc-sticky-bg)',
         borderColor: 'var(--border-strong)',
       }}
     >
       <div className={gridClass}>
-        {/* Left label + reset keys */}
+        {/* Left label + contextual Type action when recording */}
         <div className="flex items-center justify-between pr-1">
           <div className="flex items-center gap-2.5">
             <div
@@ -227,34 +377,45 @@ export function KeybindsRow({
             <div>
               <div className="text-sm font-bold leading-tight">Keybinds</div>
               {listeningTarget !== null && (
-                <div className="text-[11px] font-semibold text-amber-400">
-                  Press key or mouse...
+                <div className="mt-0.5 flex items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-amber-400">Press key...</span>
+                  <button
+                    type="button"
+                    data-keycap-control="true"
+                    onClick={() =>
+                      startTyping(
+                        listeningTarget,
+                        listeningTarget === 'offhand'
+                          ? offhandKeybind
+                          : keybinds[listeningTarget],
+                      )
+                    }
+                    className="cursor-pointer rounded border px-1.5 py-0.5 text-[10px] font-bold"
+                    style={{
+                      backgroundColor: 'var(--bg-surface)',
+                      borderColor: 'var(--border-strong)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    Type
+                  </button>
                 </div>
               )}
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={onResetKeybinds}
-            title="Reset keybinds to 1-9 and F"
-            aria-label="Reset keybinds"
-            className="cursor-pointer rounded-md p-1.5 transition-colors hover:bg-black/10 dark:hover:bg-white/10"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-          </button>
         </div>
 
         {/* 9 Hotbar Keybind Cells aligned exactly with the 9-slot mc-hotbar-frame */}
         <div className="inline-grid grid-cols-9 gap-[2px] px-[6px]">
-          {keybinds.map((val, idx) => renderKeyCell(idx, val, `Slot ${idx + 1}`, idx))}
+          {keybinds.map((val, idx) =>
+            renderKeyCell(idx, val, `Slot ${idx + 1}`, idx, slotFingers[idx]),
+          )}
         </div>
 
         {/* Offhand Keybind Cell */}
         {showOffhand && (
           <div className="inline-flex justify-center px-[6px]">
-            {renderKeyCell('offhand', offhandKeybind, 'Offhand', 9)}
+            {renderKeyCell('offhand', offhandKeybind, 'Offhand', 9, offhandFinger)}
           </div>
         )}
       </div>

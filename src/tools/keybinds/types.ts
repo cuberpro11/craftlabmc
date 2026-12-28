@@ -17,6 +17,15 @@ export type ItemCategory =
   | 'mobility'
   | 'food';
 
+export type FingerId = 'pinky' | 'ring' | 'middle' | 'index' | 'thumb' | 'mouse';
+
+export interface FingerMeta {
+  id: FingerId;
+  label: string;
+  shortLabel: string;
+  color: string;
+}
+
 export interface McItem {
   id: string;
   name: string;
@@ -47,6 +56,9 @@ export interface KeybindsState {
   keybinds: string[]; // length 9
   offhandKeybind: string;
   showOffhand: boolean;
+  slotFingers: (FingerId | null)[]; // length 9
+  offhandFinger: FingerId | null;
+  showFingerColors: boolean;
   kitOrder: string[];
   hiddenKitIds: string[];
   layouts: Record<string, KitLayout>;
