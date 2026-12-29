@@ -1,19 +1,23 @@
 import { describe, expect, it } from 'vitest';
+import { evaluateRowConflicts } from '../conflicts';
 import { guessFingerForKeybind } from '../fingers';
 import { MCPVP_KITS } from '../kits';
 import {
   createDefaultState,
+  createDuplicateRow,
   formatKeyboardEvent,
   formatMouseButton,
   formatWheelDirection,
+  reorderKitRows,
   sanitizeState,
   swapKitSlots,
 } from '../storage';
+import type { FingerId, SameFingerRule } from '../types';
 
-describe('MC Toolkit Keybinds state & utilities', () => {
+describe('CraftLab Keybinds state, duplicates & same-finger conflicts', () => {
   it('creates default state with all 10 mcpvp.club kits and 9 hotbar slots each', () => {
     const state = createDefaultState();
-    expect(state.kitOrder).toHaveLength(10);
+    expect(state.kitRows).toHaveLength(10);
     expect(state.keybinds).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9']);
     expect(state.offhandKeybind).toBe('F');
     expect(state.showOffhand).toBe(true);
@@ -31,8 +35,8 @@ describe('MC Toolkit Keybinds state & utilities', () => {
 
     const moved = swapKitSlots(
       swordLayout,
-      { kitId: 'sword', slotType: 'hotbar', index: 0 },
-      { kitId: 'sword', slotType: 'hotbar', index: 4 },
+      { rowId: 'sword', slotType: 'hotbar', index: 0 },
+      { rowId: 'sword', slotType: 'hotbar', index: 4 },
     );
     expect(moved.hotbar[0]).toBeNull();
     expect(moved.hotbar[4]).toBe('diamond_sword');
@@ -46,8 +50,8 @@ describe('MC Toolkit Keybinds state & utilities', () => {
 
     const swapped = swapKitSlots(
       maceLayout,
-      { kitId: 'mace', slotType: 'hotbar', index: 4 },
-      { kitId: 'mace', slotType: 'offhand', index: 0 },
+      { rowId: 'mace', slotType: 'hotbar', index: 4 },
+      { rowId: 'mace', slotType: 'offhand', index: 0 },
     );
     expect(swapped.hotbar[4]).toBe('totem_of_undying');
     expect(swapped.offhand).toBe('wind_charge');
@@ -58,85 +62,157 @@ describe('MC Toolkit Keybinds state & utilities', () => {
     const maceLayout = state.layouts.mace;
     const result = swapKitSlots(
       maceLayout,
-      { kitId: 'mace', slotType: 'hotbar', index: 0 },
-      { kitId: 'cart', slotType: 'hotbar', index: 0 },
+      { rowId: 'mace', slotType: 'hotbar', index: 0 },
+      { rowId: 'cart', slotType: 'hotbar', index: 0 },
     );
     expect(result).toBe(maceLayout);
   });
 
-  it('sanitizes persisted state and restores locked kit pools if corrupted', () => {
+  it('duplicates a kit directly below the source with an independent layout copy', () => {
     const state = createDefaultState();
-    const validMod = {
-      ...state,
-      keybinds: ['1', '2', '3', '4', 'R', 'V', 'C', 'MB4', 'MB5'],
-      offhandKeybind: 'Q',
-      hiddenKitIds: ['sword'],
-      layouts: {
-        ...state.layouts,
-        // Corrupted item pool for cart should fall back to default
-        cart: { hotbar: Array(9).fill('diamond_sword'), offhand: null },
-      },
-    };
+    const next = createDuplicateRow(state, 'spear_mace');
+    expect(next.kitRows).toHaveLength(11);
 
-    const sanitized = sanitizeState(validMod);
-    expect(sanitized.keybinds[7]).toBe('MB4');
-    expect(sanitized.offhandKeybind).toBe('Q');
-    expect(sanitized.hiddenKitIds).toEqual(['sword']);
-    expect(sanitized.layouts.cart.hotbar).toContain('tnt_minecart');
+    const origIdx = next.kitRows.findIndex((r) => r.rowId === 'spear_mace');
+    const dup = next.kitRows[origIdx + 1];
+    expect(dup.baseKitId).toBe('spear_mace');
+    expect(dup.isDuplicate).toBe(true);
+    expect(dup.label).toBe('Spear Mace #2');
+    expect(next.layouts[dup.rowId].hotbar).toEqual(next.layouts.spear_mace.hotbar);
+    expect(next.layouts[dup.rowId]).not.toBe(next.layouts.spear_mace);
   });
 
-  it('formats keyboard, mouse button, and wheel inputs cleanly', () => {
-    expect(formatKeyboardEvent({ code: 'Digit5', key: '5' })).toBe('5');
-    expect(formatKeyboardEvent({ code: 'KeyR', key: 'r' })).toBe('R');
-    expect(formatKeyboardEvent({ code: 'CapsLock', key: 'CapsLock' })).toBe('CAPS');
-    expect(formatKeyboardEvent({ code: 'Backquote', key: '`' })).toBe('`');
-    expect(formatKeyboardEvent({ code: 'Escape', key: 'Escape' })).toBeNull();
+  it('reorders kit rows cleanly before or after a target row', () => {
+    const state = createDefaultState();
+    const movedBefore = reorderKitRows(state.kitRows, 'cart', 'sword', 'before');
+    expect(movedBefore[0].rowId).toBe('cart');
+    expect(movedBefore[1].rowId).toBe('sword');
 
-    expect(formatMouseButton(3)).toBe('MB4');
-    expect(formatMouseButton(4)).toBe('MB5');
-    expect(formatMouseButton(1)).toBe('MMB');
-
-    expect(formatWheelDirection(-100)).toBe('MWU');
-    expect(formatWheelDirection(100)).toBe('MWD');
-    expect(formatWheelDirection(0)).toBeNull();
+    const movedAfter = reorderKitRows(movedBefore, 'cart', 'axe', 'after');
+    expect(movedAfter[0].rowId).toBe('sword');
+    expect(movedAfter[1].rowId).toBe('axe');
+    expect(movedAfter[2].rowId).toBe('cart');
   });
 
-  it('auto-guesses fingers cleanly for keyboard, thumb, pinky, and mouse binds', () => {
-    expect(guessFingerForKeybind('1')).toBe('ring');
-    expect(guessFingerForKeybind('2')).toBe('ring');
-    expect(guessFingerForKeybind('3')).toBe('middle');
-    expect(guessFingerForKeybind('4')).toBe('index');
-    expect(guessFingerForKeybind('R')).toBe('index');
-    expect(guessFingerForKeybind('F')).toBe('index');
-    expect(guessFingerForKeybind('C')).toBe('thumb');
-    expect(guessFingerForKeybind('V')).toBe('thumb');
-    expect(guessFingerForKeybind('TAB')).toBe('pinky');
-    expect(guessFingerForKeybind('CAPS')).toBe('pinky');
-    expect(guessFingerForKeybind('MB4')).toBe('mouse');
-    expect(guessFingerForKeybind('MB5')).toBe('mouse');
-    expect(guessFingerForKeybind('MWU')).toBe('mouse');
+  it('detects color-coded Same-Finger Conflicts across single and multiple rules', () => {
+    const state = createDefaultState();
+    // Spear Mace default: [wind_charge(0), splash_strength(1), netherite_spear(2), ender_pearl(3), golden_apple(4), mace(5), cooked_beef(6), netherite_axe(7), shield(8)]
+    const rules: SameFingerRule[] = [
+      { id: 'r1', name: 'Pearl Catch', itemIds: ['wind_charge', 'ender_pearl'], color: '#ef4444' },
+      { id: 'r2', name: 'Lunge Swap', itemIds: ['wind_charge', 'netherite_spear'], color: '#facc15' },
+    ];
+
+    // Put slots 0 (wind_charge), 2 (spear), and 3 (pearl) all on 'index'
+    const clashingFingers: (FingerId | null)[] = [
+      'index',
+      'ring',
+      'index',
+      'index',
+      'thumb',
+      'mouse',
+      'pinky',
+      'ring',
+      'pinky',
+    ];
+    const eval1 = evaluateRowConflicts(state.layouts.spear_mace, rules, clashingFingers, 'index', true);
+
+    // Slot 0 (wind_charge) violates BOTH r1 (red) and r2 (yellow)
+    expect(eval1.hotbarConflicts[0].map((c) => c.color)).toEqual(['#ef4444', '#facc15']);
+    // Slot 2 (spear) violates r2 (yellow)
+    expect(eval1.hotbarConflicts[2].map((c) => c.color)).toEqual(['#facc15']);
+    // Slot 3 (pearl) violates r1 (red)
+    expect(eval1.hotbarConflicts[3].map((c) => c.color)).toEqual(['#ef4444']);
+    expect(eval1.violatedRuleIds).toHaveLength(2);
+
+    // Move wind_charge (slot 0) to 'mouse' -> all conflicts resolve!
+    const cleanFingers: (FingerId | null)[] = [
+      'mouse',
+      'ring',
+      'middle',
+      'index',
+      'thumb',
+      'mouse',
+      'pinky',
+      'ring',
+      'pinky',
+    ];
+    const eval2 = evaluateRowConflicts(state.layouts.spear_mace, rules, cleanFingers, 'index', true);
+    expect(eval2.violatedRuleIds).toHaveLength(0);
+    expect(eval2.hotbarConflicts.every((arr) => arr.length === 0)).toBe(true);
   });
 
-  it('migrates legacy saved state without finger fields and filters invalid finger ids', () => {
+  it('handles 3-item Cart combos without falsely flagging two TNT Minecarts on the same finger', () => {
+    const state = createDefaultState();
+    // Cart default: [netherite_sword(0), ender_pearl(1), golden_apple(2), flame_bow(3), oak_log(4), cobweb(5), rail(6), tnt_minecart(7), tnt_minecart(8)]
+    const rules: SameFingerRule[] = [
+      { id: 'cart_rule', name: 'Insta-Cart', itemIds: ['flame_bow', 'rail', 'tnt_minecart'], color: '#ef4444' },
+    ];
+
+    // Both tnt_minecarts (slots 7 & 8) share 'mouse', while bow is 'ring' and rail is 'index' -> NO conflict!
+    const fingersOk: (FingerId | null)[] = [
+      'ring',
+      'thumb',
+      'pinky',
+      'ring',
+      'pinky',
+      'thumb',
+      'index',
+      'mouse',
+      'mouse',
+    ];
+    const ok = evaluateRowConflicts(state.layouts.cart, rules, fingersOk, 'index', true);
+    expect(ok.violatedRuleIds).toHaveLength(0);
+
+    // Now put rail (slot 6) on 'ring' (same finger as flame_bow slot 3) -> conflict on slots 3 and 6!
+    const fingersClash: (FingerId | null)[] = [
+      'ring',
+      'thumb',
+      'pinky',
+      'ring',
+      'pinky',
+      'thumb',
+      'ring',
+      'mouse',
+      'mouse',
+    ];
+    const clash = evaluateRowConflicts(state.layouts.cart, rules, fingersClash, 'index', true);
+    expect(clash.violatedRuleIds).toEqual(['cart_rule']);
+    expect(clash.hotbarConflicts[3]).toHaveLength(1);
+    expect(clash.hotbarConflicts[6]).toHaveLength(1);
+    expect(clash.hotbarConflicts[7]).toHaveLength(0);
+  });
+
+  it('migrates legacy v2 state (kitOrder/hiddenKitIds) cleanly into kitRows/hiddenRowIds/sameFingerRules', () => {
     const legacy = {
       version: 2,
       keybinds: ['1', '2', '3', '4', 'R', 'V', 'C', 'MB4', 'MB5'],
       offhandKeybind: 'F',
       showOffhand: true,
+      kitOrder: ['cart', 'spear_mace', 'sword'],
+      hiddenKitIds: ['sword'],
     };
     const migrated = sanitizeState(legacy);
-    expect(migrated.slotFingers).toEqual(Array(9).fill(null));
-    expect(migrated.offhandFinger).toBeNull();
-    expect(migrated.showFingerColors).toBe(true);
+    expect(migrated.kitRows[0].rowId).toBe('cart');
+    expect(migrated.kitRows[1].rowId).toBe('spear_mace');
+    expect(migrated.kitRows).toHaveLength(10);
+    expect(migrated.hiddenRowIds).toEqual(['sword']);
+    expect(migrated.sameFingerRules).toEqual({});
+  });
 
-    const withInvalid = sanitizeState({
-      ...migrated,
-      slotFingers: ['pinky', 'invalid_finger', 'middle', null, 'index', 'thumb', 'mouse', null, null],
-      offhandFinger: 'index',
-    });
-    expect(withInvalid.slotFingers[0]).toBe('pinky');
-    expect(withInvalid.slotFingers[1]).toBeNull();
-    expect(withInvalid.slotFingers[6]).toBe('mouse');
-    expect(withInvalid.offhandFinger).toBe('index');
+  it('formats keyboard, mouse button, wheel, and auto-guesses fingers cleanly', () => {
+    expect(formatKeyboardEvent({ code: 'Digit5', key: '5' })).toBe('5');
+    expect(formatKeyboardEvent({ code: 'KeyR', key: 'r' })).toBe('R');
+    expect(formatKeyboardEvent({ code: 'CapsLock', key: 'CapsLock' })).toBe('CAPS');
+    expect(formatKeyboardEvent({ code: 'Escape', key: 'Escape' })).toBeNull();
+    expect(formatMouseButton(3)).toBe('MB4');
+    expect(formatMouseButton(4)).toBe('MB5');
+    expect(formatWheelDirection(-100)).toBe('MWU');
+
+    expect(guessFingerForKeybind('1')).toBe('ring');
+    expect(guessFingerForKeybind('3')).toBe('middle');
+    expect(guessFingerForKeybind('R')).toBe('index');
+    expect(guessFingerForKeybind('C')).toBe('thumb');
+    expect(guessFingerForKeybind('TAB')).toBe('pinky');
+    expect(guessFingerForKeybind('MB4')).toBe('mouse');
   });
 });

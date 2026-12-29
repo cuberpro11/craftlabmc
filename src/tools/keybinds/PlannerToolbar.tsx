@@ -1,50 +1,60 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowDown,
-  ArrowUp,
-  Check,
   ChevronDown,
   Download,
-  Layers,
+  Eraser,
+  Eye,
+  EyeOff,
   RotateCcw,
   Shield,
   Sparkles,
+  Wand2,
   X,
 } from 'lucide-react';
-import { ALIGNMENT_CATEGORIES, ITEMS } from './items';
-import { KITS_BY_ID } from './kits';
-import type { ItemCategory } from './types';
+import { FINGERS } from './fingers';
+import { ALIGNMENT_CATEGORIES } from './items';
+import type { FingerId, ItemCategory } from './types';
+
+export type PaintFingerMode = FingerId | 'clear' | null;
 
 interface PlannerToolbarProps {
-  kitOrder: string[];
-  hiddenKitIds: string[];
+  visibleCount: number;
+  hiddenCount: number;
   showOffhand: boolean;
   pinnedCategory: ItemCategory | null;
+  activePaint: PaintFingerMode;
+  showFingerColors: boolean;
+  hasAnyFinger: boolean;
   exporting: boolean;
-  onToggleKitVisibility: (kitId: string) => void;
   onShowAllKits: () => void;
-  onMoveKit: (kitId: string, direction: -1 | 1) => void;
   onToggleOffhand: () => void;
   onTogglePinnedCategory: (cat: ItemCategory | null) => void;
+  onSelectPaint: (mode: PaintFingerMode) => void;
+  onAutoAssignFingers: () => void;
+  onToggleShowFingerColors: () => void;
   onResetAllLayouts: () => void;
   onResetKeybinds: () => void;
   onClearFingers: () => void;
   onExportPng: () => void;
 }
 
-type OpenMenu = 'kits' | 'highlight' | 'reset' | null;
+type OpenMenu = 'highlight' | 'reset' | null;
 
 export function PlannerToolbar({
-  kitOrder,
-  hiddenKitIds,
+  visibleCount,
+  hiddenCount,
   showOffhand,
   pinnedCategory,
+  activePaint,
+  showFingerColors,
+  hasAnyFinger,
   exporting,
-  onToggleKitVisibility,
   onShowAllKits,
-  onMoveKit,
   onToggleOffhand,
   onTogglePinnedCategory,
+  onSelectPaint,
+  onAutoAssignFingers,
+  onToggleShowFingerColors,
   onResetAllLayouts,
   onResetKeybinds,
   onClearFingers,
@@ -71,8 +81,6 @@ export function PlannerToolbar({
     };
   }, [openMenu]);
 
-  const hiddenSet = new Set(hiddenKitIds);
-  const visibleCount = kitOrder.length - hiddenKitIds.length;
   const activeCategoryMeta = pinnedCategory
     ? ALIGNMENT_CATEGORIES.find((c) => c.id === pinnedCategory) ?? null
     : null;
@@ -80,134 +88,175 @@ export function PlannerToolbar({
   return (
     <div
       ref={barRef}
-      className="mb-3 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5"
+      className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2"
       style={{
         backgroundColor: 'var(--bg-surface)',
-        borderColor: 'var(--border-subtle)',
+        borderColor: activePaint ? 'var(--accent)' : 'var(--border-subtle)',
       }}
     >
-      {/* Left Controls: Kits, Highlight Item, Offhand */}
-      <div className="flex flex-wrap items-center gap-2">
-        {/* Kits Visibility & Order Popover */}
-        <div className="relative">
+      {/* Left: Compact Finger Color Painter Strip */}
+      <div className="flex flex-wrap items-center gap-1">
+        {FINGERS.map((finger) => {
+          const isActive = activePaint === finger.id;
+          return (
+            <button
+              key={finger.id}
+              type="button"
+              aria-pressed={isActive}
+              onClick={() => onSelectPaint(isActive ? null : finger.id)}
+              title={`Paint columns with ${finger.label} (Esc to stop)`}
+              className="flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-semibold transition-all"
+              style={
+                isActive
+                  ? {
+                      backgroundColor: `color-mix(in srgb, ${finger.color} 22%, var(--bg-surface))`,
+                      borderColor: finger.color,
+                      color: 'var(--text-primary)',
+                      boxShadow: `0 0 0 2px color-mix(in srgb, ${finger.color} 35%, transparent)`,
+                    }
+                  : {
+                      backgroundColor: 'var(--bg-surface-subtle)',
+                      borderColor: 'transparent',
+                      color: 'var(--text-secondary)',
+                    }
+              }
+            >
+              <span
+                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                style={{ backgroundColor: finger.color }}
+              />
+              <span>{finger.label}</span>
+            </button>
+          );
+        })}
+
+        <button
+          type="button"
+          aria-pressed={activePaint === 'clear'}
+          onClick={() => onSelectPaint(activePaint === 'clear' ? null : 'clear')}
+          title="Click columns to clear finger color"
+          aria-label="Clear finger color painter"
+          className="flex cursor-pointer items-center rounded-lg border px-2 py-1 text-xs font-semibold transition-all"
+          style={
+            activePaint === 'clear'
+              ? {
+                  backgroundColor: 'rgba(239, 68, 68, 0.16)',
+                  borderColor: '#ef4444',
+                  color: '#ef4444',
+                }
+              : {
+                  backgroundColor: 'var(--bg-surface-subtle)',
+                  borderColor: 'transparent',
+                  color: 'var(--text-secondary)',
+                }
+          }
+        >
+          <Eraser className="h-3.5 w-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onAutoAssignFingers}
+          title="Auto-assign fingers from current keybinds"
+          className="flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold transition-colors"
+          style={{
+            backgroundColor: 'var(--bg-surface-subtle)',
+            borderColor: 'var(--border-subtle)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <Wand2 className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
+          <span>Auto</span>
+        </button>
+
+        {hasAnyFinger && (
           <button
             type="button"
-            aria-expanded={openMenu === 'kits'}
-            onClick={() => setOpenMenu((m) => (m === 'kits' ? null : 'kits'))}
-            className="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors"
+            aria-pressed={showFingerColors}
+            onClick={onToggleShowFingerColors}
+            title={showFingerColors ? 'Hide column colors' : 'Show column colors'}
+            aria-label={showFingerColors ? 'Hide column colors' : 'Show column colors'}
+            className="flex cursor-pointer items-center rounded-lg border px-2 py-1 text-xs font-semibold transition-colors"
+            style={
+              showFingerColors
+                ? {
+                    backgroundColor: 'var(--accent-soft)',
+                    borderColor: 'color-mix(in srgb, var(--accent) 45%, transparent)',
+                    color: 'var(--accent)',
+                  }
+                : {
+                    backgroundColor: 'var(--bg-surface-subtle)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-secondary)',
+                  }
+            }
+          >
+            {showFingerColors ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+          </button>
+        )}
+
+        {activePaint && (
+          <button
+            type="button"
+            onClick={() => onSelectPaint(null)}
+            className="cursor-pointer rounded-md px-2 py-1 text-xs font-semibold"
+            style={{ color: 'var(--accent)' }}
+          >
+            Done
+          </button>
+        )}
+      </div>
+
+      {/* Right: Show Hidden (only when kits hidden), Offhand, Highlight, Reset, Export PNG */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {hiddenCount > 0 && (
+          <button
+            type="button"
+            onClick={onShowAllKits}
+            className="flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors"
             style={{
-              backgroundColor: 'var(--bg-surface-subtle)',
-              borderColor: openMenu === 'kits' ? 'var(--accent)' : 'var(--border-subtle)',
-              color: 'var(--text-primary)',
+              backgroundColor: 'var(--accent-soft)',
+              borderColor: 'color-mix(in srgb, var(--accent) 50%, transparent)',
+              color: 'var(--accent)',
             }}
           >
-            <Layers className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
-            <span>
-              Kits ({visibleCount}/{kitOrder.length})
-            </span>
-            <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+            <Eye className="h-3.5 w-3.5" />
+            <span>Show All ({hiddenCount} hidden)</span>
           </button>
+        )}
 
-          {openMenu === 'kits' && (
-            <div
-              className="absolute top-full left-0 z-40 mt-2 w-72 rounded-xl border p-2 shadow-2xl"
-              style={{
-                backgroundColor: 'var(--bg-surface-elevated)',
-                borderColor: 'var(--border-strong)',
-              }}
-            >
-              <div
-                className="mb-1.5 flex items-center justify-between border-b px-2 pb-1.5"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              >
-                <span className="text-xs font-bold">Kits</span>
-                {hiddenKitIds.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={onShowAllKits}
-                    className="cursor-pointer text-xs font-semibold"
-                    style={{ color: 'var(--accent)' }}
-                  >
-                    Show all
-                  </button>
-                )}
-              </div>
+        {/* Offhand Toggle */}
+        <button
+          type="button"
+          onClick={onToggleOffhand}
+          aria-pressed={showOffhand}
+          title="Toggle Offhand column"
+          className="flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors"
+          style={
+            showOffhand
+              ? {
+                  backgroundColor: 'var(--accent-soft)',
+                  borderColor: 'color-mix(in srgb, var(--accent) 50%, transparent)',
+                  color: 'var(--accent)',
+                }
+              : {
+                  backgroundColor: 'var(--bg-surface-subtle)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }
+          }
+        >
+          <Shield className="h-3.5 w-3.5" />
+          <span>Offhand</span>
+        </button>
 
-              <div className="max-h-80 space-y-0.5 overflow-y-auto">
-                {kitOrder.map((kitId, idx) => {
-                  const kit = KITS_BY_ID[kitId];
-                  if (!kit) return null;
-                  const isVisible = !hiddenSet.has(kitId);
-                  const icon = ITEMS[kit.iconItemId];
-                  return (
-                    <div
-                      key={kitId}
-                      className="flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 hover:bg-black/5 dark:hover:bg-white/5"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => onToggleKitVisibility(kitId)}
-                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left text-xs font-semibold"
-                      >
-                        <span
-                          className="flex h-4 w-4 shrink-0 items-center justify-center rounded border"
-                          style={
-                            isVisible
-                              ? {
-                                  backgroundColor: 'var(--accent)',
-                                  borderColor: 'var(--accent)',
-                                  color: '#ffffff',
-                                }
-                              : { borderColor: 'var(--border-strong)' }
-                          }
-                        >
-                          {isVisible && <Check className="h-3 w-3 stroke-[3]" />}
-                        </span>
-                        {icon && (
-                          <img src={icon.texture} alt="" className="pixelated h-4 w-4 shrink-0" />
-                        )}
-                        <span className="truncate" style={{ opacity: isVisible ? 1 : 0.45 }}>
-                          {kit.name}
-                        </span>
-                      </button>
-
-                      <div className="flex shrink-0 items-center gap-0.5">
-                        <button
-                          type="button"
-                          disabled={idx === 0}
-                          onClick={() => onMoveKit(kitId, -1)}
-                          title={`Move ${kit.name} up`}
-                          aria-label={`Move ${kit.name} up`}
-                          className="cursor-pointer rounded p-1 opacity-60 hover:bg-black/10 hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-20 dark:hover:bg-white/10"
-                        >
-                          <ArrowUp className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === kitOrder.length - 1}
-                          onClick={() => onMoveKit(kitId, 1)}
-                          title={`Move ${kit.name} down`}
-                          aria-label={`Move ${kit.name} down`}
-                          className="cursor-pointer rounded p-1 opacity-60 hover:bg-black/10 hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-20 dark:hover:bg-white/10"
-                        >
-                          <ArrowDown className="h-3 w-3" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Highlight Item Popover (replaces 12 permanent pills) */}
+        {/* Highlight Item Popover */}
         <div className="relative flex items-center">
           <button
             type="button"
             aria-expanded={openMenu === 'highlight'}
             onClick={() => setOpenMenu((m) => (m === 'highlight' ? null : 'highlight'))}
-            className={`flex cursor-pointer items-center gap-2 border px-3 py-1.5 text-xs font-semibold transition-colors ${
+            className={`flex cursor-pointer items-center gap-1.5 border px-2.5 py-1 text-xs font-semibold transition-colors ${
               activeCategoryMeta ? 'rounded-l-lg border-r-0' : 'rounded-lg'
             }`}
             style={
@@ -220,7 +269,7 @@ export function PlannerToolbar({
                 : {
                     backgroundColor: 'var(--bg-surface-subtle)',
                     borderColor: openMenu === 'highlight' ? 'var(--accent)' : 'var(--border-subtle)',
-                    color: 'var(--text-primary)',
+                    color: 'var(--text-secondary)',
                   }
             }
           >
@@ -238,7 +287,6 @@ export function PlannerToolbar({
               <>
                 <Sparkles className="h-3.5 w-3.5" style={{ color: 'var(--highlight-ring)' }} />
                 <span>Highlight</span>
-                <ChevronDown className="h-3.5 w-3.5 opacity-60" />
               </>
             )}
           </button>
@@ -249,7 +297,7 @@ export function PlannerToolbar({
               onClick={() => onTogglePinnedCategory(null)}
               title="Clear item highlight"
               aria-label="Clear item highlight"
-              className="flex cursor-pointer items-center justify-center rounded-r-lg border px-2 py-1.5"
+              className="flex cursor-pointer items-center justify-center rounded-r-lg border px-1.5 py-1"
               style={{
                 backgroundColor: 'var(--highlight-bg)',
                 borderColor: 'var(--highlight-ring)',
@@ -262,7 +310,7 @@ export function PlannerToolbar({
 
           {openMenu === 'highlight' && (
             <div
-              className="absolute top-full left-0 z-40 mt-2 w-72 rounded-xl border p-2.5 shadow-2xl"
+              className="absolute top-full right-0 z-40 mt-2 w-72 rounded-xl border p-2.5 shadow-2xl"
               style={{
                 backgroundColor: 'var(--bg-surface-elevated)',
                 borderColor: 'var(--border-strong)',
@@ -309,39 +357,13 @@ export function PlannerToolbar({
           )}
         </div>
 
-        {/* Offhand Toggle */}
-        <button
-          type="button"
-          onClick={onToggleOffhand}
-          aria-pressed={showOffhand}
-          className="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors"
-          style={
-            showOffhand
-              ? {
-                  backgroundColor: 'var(--accent-soft)',
-                  borderColor: 'color-mix(in srgb, var(--accent) 50%, transparent)',
-                  color: 'var(--accent)',
-                }
-              : {
-                  backgroundColor: 'var(--bg-surface-subtle)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-secondary)',
-                }
-          }
-        >
-          <Shield className="h-3.5 w-3.5" />
-          <span>Offhand</span>
-        </button>
-      </div>
-
-      {/* Right Controls: Unified Reset Menu & Export PNG */}
-      <div className="flex items-center gap-2">
+        {/* Reset Dropdown */}
         <div className="relative">
           <button
             type="button"
             aria-expanded={openMenu === 'reset'}
             onClick={() => setOpenMenu((m) => (m === 'reset' ? null : 'reset'))}
-            className="flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors"
+            className="flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors"
             style={{
               backgroundColor: 'var(--bg-surface-subtle)',
               borderColor: openMenu === 'reset' ? 'var(--accent)' : 'var(--border-subtle)',
@@ -349,8 +371,7 @@ export function PlannerToolbar({
             }}
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span>Reset</span>
-            <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+            <ChevronDown className="h-3 w-3 opacity-60" />
           </button>
 
           {openMenu === 'reset' && (
@@ -395,15 +416,16 @@ export function PlannerToolbar({
           )}
         </div>
 
+        {/* Export PNG */}
         <button
           type="button"
           disabled={exporting || visibleCount === 0}
           onClick={onExportPng}
-          className="flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+          className="flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold text-white shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50"
           style={{ backgroundColor: 'var(--accent)' }}
         >
           <Download className="h-3.5 w-3.5" />
-          <span>{exporting ? 'Exporting...' : 'Export PNG'}</span>
+          <span>{exporting ? 'Exporting...' : 'PNG'}</span>
         </button>
       </div>
     </div>

@@ -46,6 +46,27 @@ export interface KitDefinition {
   defaultOffhand: string | null;
 }
 
+export interface KitRowInstance {
+  rowId: string; // e.g. 'spear_mace' or 'spear_mace__dup_1'
+  baseKitId: string; // e.g. 'spear_mace' (links to MCPVP_KITS & shared Same-Finger Conflicts)
+  label?: string; // e.g. 'Spear Mace #2'
+  isDuplicate?: boolean;
+}
+
+export interface SameFingerRule {
+  id: string;
+  name: string;
+  itemIds: string[]; // 2+ distinct itemIds from that baseKitId
+  color: string;
+}
+
+export interface SlotConflict {
+  ruleId: string;
+  ruleName: string;
+  color: string;
+  fingerId: FingerId;
+}
+
 export interface KitLayout {
   hotbar: (string | null)[]; // length 9
   offhand: string | null;
@@ -59,13 +80,14 @@ export interface KeybindsState {
   slotFingers: (FingerId | null)[]; // length 9
   offhandFinger: FingerId | null;
   showFingerColors: boolean;
-  kitOrder: string[];
-  hiddenKitIds: string[];
-  layouts: Record<string, KitLayout>;
+  kitRows: KitRowInstance[];
+  hiddenRowIds: string[];
+  layouts: Record<string, KitLayout>; // keyed by rowId
+  sameFingerRules: Record<string, SameFingerRule[]>; // keyed by baseKitId
 }
 
 export interface SlotRef {
-  kitId: string;
+  rowId: string;
   slotType: 'hotbar' | 'offhand';
   index: number; // 0..8 for hotbar, 0 for offhand
 }

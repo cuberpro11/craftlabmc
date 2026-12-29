@@ -1,90 +1,96 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, EyeOff, MoreHorizontal, RotateCcw } from 'lucide-react';
+import { GripVertical } from 'lucide-react';
 import { HotbarSlot } from './HotbarSlot';
 import { ITEMS } from './items';
-import type { FingerId, ItemCategory, KitDefinition, KitLayout, SlotRef } from './types';
+import type {
+  FingerId,
+  ItemCategory,
+  KitDefinition,
+  KitLayout,
+  KitRowInstance,
+  SlotConflict,
+  SlotRef,
+} from './types';
 
 interface KitRowProps {
+  row: KitRowInstance;
   kit: KitDefinition;
   layout: KitLayout;
   showOffhand: boolean;
   slotFingers: (FingerId | null)[];
   offhandFinger: FingerId | null;
   showFingerColors: boolean;
+  hotbarConflicts: SlotConflict[][];
+  offhandConflicts: SlotConflict[];
+  violatedRuleCount: number;
   isPaintMode: boolean;
-  canMoveUp: boolean;
-  canMoveDown: boolean;
+  isRowDragging: boolean;
+  rowDropPosition: 'before' | 'after' | null;
   selectedSlot: SlotRef | null;
   dropTarget: SlotRef | null;
   activeHighlightCategory: ItemCategory | null;
   onSelectSlot: (ref: SlotRef) => void;
   onPaintColumn: (colTarget: number | 'offhand') => void;
-  onDragStart: (ref: SlotRef, category: ItemCategory | null) => void;
-  onDragOver: (ref: SlotRef) => void;
-  onDragLeave: (ref: SlotRef) => void;
-  onDrop: (ref: SlotRef) => void;
-  onDragEnd: () => void;
+  onDragStartSlot: (ref: SlotRef, category: ItemCategory | null) => void;
+  onDragOverSlot: (ref: SlotRef) => void;
+  onDragLeaveSlot: (ref: SlotRef) => void;
+  onDropSlot: (ref: SlotRef) => void;
+  onDragEndSlot: () => void;
+  onDragStartRow: (rowId: string) => void;
+  onDragOverRow: (rowId: string, position: 'before' | 'after') => void;
+  onDropRow: (rowId: string, position: 'before' | 'after') => void;
+  onDragEndRow: () => void;
+  onOpenContextMenu: (e: React.MouseEvent, rowId: string) => void;
+  onOpenRulesModal: (baseKitId: string) => void;
   onHoverItem: (category: ItemCategory | null, colIndex: number | null) => void;
-  onMoveKit: (kitId: string, direction: -1 | 1) => void;
-  onHideKit: (kitId: string) => void;
-  onResetKit: (kitId: string) => void;
 }
 
 function isSameSlot(a: SlotRef | null, b: SlotRef): boolean {
-  return Boolean(a && a.kitId === b.kitId && a.slotType === b.slotType && a.index === b.index);
+  return Boolean(a && a.rowId === b.rowId && a.slotType === b.slotType && a.index === b.index);
 }
 
 export function KitRow({
+  row,
   kit,
   layout,
   showOffhand,
   slotFingers,
   offhandFinger,
   showFingerColors,
+  hotbarConflicts,
+  offhandConflicts,
+  violatedRuleCount,
   isPaintMode,
-  canMoveUp,
-  canMoveDown,
+  isRowDragging,
+  rowDropPosition,
   selectedSlot,
   dropTarget,
   activeHighlightCategory,
   onSelectSlot,
   onPaintColumn,
-  onDragStart,
-  onDragOver,
-  onDragLeave,
-  onDrop,
-  onDragEnd,
+  onDragStartSlot,
+  onDragOverSlot,
+  onDragLeaveSlot,
+  onDropSlot,
+  onDragEndSlot,
+  onDragStartRow,
+  onDragOverRow,
+  onDropRow,
+  onDragEndRow,
+  onOpenContextMenu,
+  onOpenRulesModal,
   onHoverItem,
-  onMoveKit,
-  onHideKit,
-  onResetKit,
 }: KitRowProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuOpen(false);
-    };
-    window.addEventListener('mousedown', handleOutside);
-    window.addEventListener('keydown', handleEsc);
-    return () => {
-      window.removeEventListener('mousedown', handleOutside);
-      window.removeEventListener('keydown', handleEsc);
-    };
-  }, [menuOpen]);
-
   const iconItem = ITEMS[kit.iconItemId];
+  const displayName = row.label ?? kit.name;
   const gridClass = showOffhand ? 'keybind-grid-10' : 'keybind-grid-9';
 
+  const getDropPosition = (e: React.DragEvent<HTMLDivElement>): 'before' | 'after' => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+  };
+
   const renderSlot = (slotType: 'hotbar' | 'offhand', index: number, itemId: string | null) => {
-    const slotRef: SlotRef = { kitId: kit.id, slotType, index };
+    const slotRef: SlotRef = { rowId: row.rowId, slotType, index };
     const item = itemId ? ITEMS[itemId] : null;
     const matchesHighlight = Boolean(
       activeHighlightCategory && item && item.category === activeHighlightCategory,
@@ -95,6 +101,7 @@ export function KitRow({
         ? offhandFinger
         : slotFingers[index]
       : null;
+    const conflicts = slotType === 'offhand' ? offhandConflicts : hotbarConflicts[index];
 
     return (
       <HotbarSlot
@@ -102,6 +109,7 @@ export function KitRow({
         slotRef={slotRef}
         itemId={itemId}
         fingerId={fingerId}
+        conflicts={conflicts}
         isPaintMode={isPaintMode}
         isSelected={isSameSlot(selectedSlot, slotRef)}
         isDropTarget={isSameSlot(dropTarget, slotRef)}
@@ -109,11 +117,11 @@ export function KitRow({
         isDimmed={isDimmed}
         onSelect={onSelectSlot}
         onPaintColumn={onPaintColumn}
-        onDragStart={onDragStart}
-        onDragOver={onDragOver}
-        onDragLeave={onDragLeave}
-        onDrop={onDrop}
-        onDragEnd={onDragEnd}
+        onDragStart={onDragStartSlot}
+        onDragOver={onDragOverSlot}
+        onDragLeave={onDragLeaveSlot}
+        onDrop={onDropSlot}
+        onDragEnd={onDragEndSlot}
         onHoverItem={onHoverItem}
       />
     );
@@ -121,15 +129,58 @@ export function KitRow({
 
   return (
     <div
-      className={`group/row ${gridClass} rounded-xl border px-3 py-2 transition-colors`}
+      data-kit-row={row.rowId}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('application/x-craftlab-row')) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        onDragOverRow(row.rowId, getDropPosition(e));
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.types.includes('application/x-craftlab-row')) return;
+        e.preventDefault();
+        onDropRow(row.rowId, getDropPosition(e));
+      }}
+      className={`group/row relative ${gridClass} rounded-xl border px-3 py-2 transition-all ${
+        isRowDragging ? 'opacity-40' : ''
+      }`}
       style={{
         backgroundColor: 'var(--bg-surface)',
         borderColor: 'var(--border-subtle)',
+        boxShadow:
+          rowDropPosition === 'before'
+            ? '0 -3px 0 var(--accent)'
+            : rowDropPosition === 'after'
+              ? '0 3px 0 var(--accent)'
+              : undefined,
       }}
     >
-      {/* Kit Label & Clean Single Hover Menu */}
-      <div className="flex items-center justify-between gap-2 pr-1">
-        <div className="flex min-w-0 items-center gap-2.5">
+      {/* Left Drag Handle + Kit Label (Right-click for Hide / Duplicate / Same-Finger Conflicts) */}
+      <div
+        onContextMenu={(e) => onOpenContextMenu(e, row.rowId)}
+        className="flex min-w-0 items-center justify-between gap-1.5 pr-1"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          {/* Tactile Drag Handle — Drag to reorder, Right-click for menu */}
+          <div
+            role="button"
+            tabIndex={0}
+            draggable
+            aria-label={`Reorder or right-click ${displayName}`}
+            title="Drag to reorder · Right-click for kit menu"
+            onDragStart={(e) => {
+              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData('application/x-craftlab-row', row.rowId);
+              onDragStartRow(row.rowId);
+            }}
+            onDragEnd={onDragEndRow}
+            onContextMenu={(e) => onOpenContextMenu(e, row.rowId)}
+            className="flex h-9 w-6 shrink-0 cursor-grab items-center justify-center rounded-md transition-colors hover:bg-black/10 active:cursor-grabbing dark:hover:bg-white/10"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            <GripVertical className="h-4 w-4" />
+          </div>
+
           <div
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border"
             style={{
@@ -138,86 +189,31 @@ export function KitRow({
             }}
           >
             {iconItem && (
-              <img src={iconItem.texture} alt={kit.name} className="pixelated h-6 w-6" />
+              <img src={iconItem.texture} alt={displayName} className="pixelated h-6 w-6" />
             )}
           </div>
+
           <div className="min-w-0">
-            <div className="truncate text-sm font-bold leading-tight">{kit.name}</div>
+            <div className="truncate text-sm font-bold leading-tight">{displayName}</div>
           </div>
         </div>
 
-        <div className="relative shrink-0" ref={menuRef}>
+        {/* Clickable active Same-Finger Conflict count pill */}
+        {violatedRuleCount > 0 && (
           <button
             type="button"
-            aria-expanded={menuOpen}
-            aria-label={`${kit.name} options`}
-            title={`${kit.name} options`}
-            onClick={() => setMenuOpen((o) => !o)}
-            className={`cursor-pointer rounded-md p-1.5 transition-opacity hover:bg-black/10 dark:hover:bg-white/10 ${
-              menuOpen ? 'opacity-100' : 'opacity-0 group-hover/row:opacity-100 focus:opacity-100'
-            }`}
-            style={{ color: 'var(--text-secondary)' }}
+            onClick={() => onOpenRulesModal(row.baseKitId)}
+            title={`${violatedRuleCount} same-finger conflict${violatedRuleCount > 1 ? 's' : ''} — click to edit rules`}
+            className="shrink-0 cursor-pointer rounded-md border px-1.5 py-0.5 text-[10px] font-bold transition-transform hover:scale-105"
+            style={{
+              backgroundColor: 'rgba(239, 68, 68, 0.16)',
+              borderColor: 'rgba(239, 68, 68, 0.55)',
+              color: '#f87171',
+            }}
           >
-            <MoreHorizontal className="h-4 w-4" />
+            {violatedRuleCount} ✕
           </button>
-
-          {menuOpen && (
-            <div
-              className="absolute top-full right-0 z-40 mt-1 w-40 rounded-xl border p-1 shadow-2xl"
-              style={{
-                backgroundColor: 'var(--bg-surface-elevated)',
-                borderColor: 'var(--border-strong)',
-              }}
-            >
-              <button
-                type="button"
-                disabled={!canMoveUp}
-                onClick={() => {
-                  onMoveKit(kit.id, -1);
-                  setMenuOpen(false);
-                }}
-                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-35 dark:hover:bg-white/5"
-              >
-                <ArrowUp className="h-3.5 w-3.5" />
-                <span>Move Up</span>
-              </button>
-              <button
-                type="button"
-                disabled={!canMoveDown}
-                onClick={() => {
-                  onMoveKit(kit.id, 1);
-                  setMenuOpen(false);
-                }}
-                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-35 dark:hover:bg-white/5"
-              >
-                <ArrowDown className="h-3.5 w-3.5" />
-                <span>Move Down</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onResetKit(kit.id);
-                  setMenuOpen(false);
-                }}
-                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/5"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>Reset Kit</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onHideKit(kit.id);
-                  setMenuOpen(false);
-                }}
-                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold text-rose-400 hover:bg-black/5 dark:hover:bg-white/5"
-              >
-                <EyeOff className="h-3.5 w-3.5" />
-                <span>Hide Kit</span>
-              </button>
-            </div>
-          )}
-        </div>
+        )}
       </div>
 
       {/* 9-Slot Authentic Minecraft Hotbar */}

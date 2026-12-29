@@ -1,11 +1,12 @@
+import { evaluateRowConflicts } from './conflicts';
 import { FINGERS, FINGERS_BY_ID } from './fingers';
 import { ITEMS } from './items';
 import { KITS_BY_ID } from './kits';
-import type { FingerId, KeybindsState, ThemeMode } from './types';
+import type { FingerId, KeybindsState, KitRowInstance, SlotConflict, ThemeMode } from './types';
 
 interface ExportOptions {
   state: KeybindsState;
-  visibleKitIds: string[];
+  visibleRows: KitRowInstance[];
   theme: ThemeMode;
 }
 
@@ -43,9 +44,42 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+function drawConflictX(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  halfSize: number,
+  color: string,
+  lineW: number,
+) {
+  ctx.save();
+  ctx.lineCap = 'round';
+
+  // Dark outline for contrast
+  ctx.strokeStyle = '#090b10';
+  ctx.lineWidth = lineW + 3;
+  ctx.beginPath();
+  ctx.moveTo(cx - halfSize, cy - halfSize);
+  ctx.lineTo(cx + halfSize, cy + halfSize);
+  ctx.moveTo(cx + halfSize, cy - halfSize);
+  ctx.lineTo(cx - halfSize, cy + halfSize);
+  ctx.stroke();
+
+  // Rule color stroke
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lineW;
+  ctx.beginPath();
+  ctx.moveTo(cx - halfSize, cy - halfSize);
+  ctx.lineTo(cx + halfSize, cy + halfSize);
+  ctx.moveTo(cx + halfSize, cy - halfSize);
+  ctx.lineTo(cx - halfSize, cy + halfSize);
+  ctx.stroke();
+  ctx.restore();
+}
+
 export async function exportKeybindsPng({
   state,
-  visibleKitIds,
+  visibleRows,
   theme,
 }: ExportOptions): Promise<void> {
   const isDark = theme === 'dark';
@@ -87,11 +121,11 @@ export async function exportKeybindsPng({
         keyShadow: '#94a3b8',
       };
 
-  // Preload every unique texture used by visible kits
+  // Preload every unique texture used by visible rows
   const texturePaths = new Set<string>();
-  for (const kitId of visibleKitIds) {
-    const kit = KITS_BY_ID[kitId];
-    const layout = state.layouts[kitId];
+  for (const row of visibleRows) {
+    const kit = KITS_BY_ID[row.baseKitId];
+    const layout = state.layouts[row.rowId];
     if (!kit || !layout) continue;
     const iconItem = ITEMS[kit.iconItemId];
     if (iconItem) texturePaths.add(iconItem.texture);
@@ -127,7 +161,7 @@ export async function exportKeybindsPng({
   const padX = 28;
   const padY = 26;
   const headerH = hasFingerLegend ? 54 : 44;
-  const labelW = 204;
+  const labelW = 216;
   const gap = 14;
   const slotSize = 54;
   const slotGap = 2;
@@ -143,8 +177,8 @@ export async function exportKeybindsPng({
   const height =
     padY * 2 +
     headerH +
-    visibleKitIds.length * rowH +
-    Math.max(0, visibleKitIds.length - 1) * rowGap +
+    visibleRows.length * rowH +
+    Math.max(0, visibleRows.length - 1) * rowGap +
     16 +
     keyRowH;
 
@@ -198,8 +232,14 @@ export async function exportKeybindsPng({
     }
   }
 
-  // Draw a single beveled Minecraft slot + optional finger column tint + item
-  const drawSlot = (x: number, y: number, itemId: string | null, fingerId: FingerId | null) => {
+  // Draw a single beveled Minecraft slot + optional finger column tint + item + conflict X overlay
+  const drawSlot = (
+    x: number,
+    y: number,
+    itemId: string | null,
+    fingerId: FingerId | null,
+    conflicts: SlotConflict[],
+  ) => {
     ctx.fillStyle = palette.slotBg;
     ctx.fillRect(x, y, slotSize, slotSize);
 
@@ -227,28 +267,46 @@ export async function exportKeybindsPng({
       ctx.fillRect(x + 2, y + slotSize - 5, slotSize - 4, 3);
     }
 
-    if (!itemId) return;
-    const item = ITEMS[itemId];
-    if (!item) return;
-    const img = loadedImages.get(item.texture);
-    if (img) {
-      ctx.imageSmoothingEnabled = false;
-      const iconSize = 36;
-      const ix = Math.round(x + (slotSize - iconSize) / 2);
-      const iy = Math.round(y + (slotSize - iconSize) / 2);
-      ctx.drawImage(img, ix, iy, iconSize, iconSize);
+    if (itemId) {
+      const item = ITEMS[itemId];
+      if (item) {
+        const img = loadedImages.get(item.texture);
+        if (img) {
+          ctx.imageSmoothingEnabled = false;
+          const iconSize = 36;
+          const ix = Math.round(x + (slotSize - iconSize) / 2);
+          const iy = Math.round(y + (slotSize - iconSize) / 2);
+          ctx.drawImage(img, ix, iy, iconSize, iconSize);
+        }
+
+        if (item.badge) {
+          ctx.font = '700 9px "JetBrains Mono", monospace';
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'bottom';
+          ctx.fillStyle = '#000000';
+          ctx.fillText(item.badge, x + slotSize - 4, y + slotSize - 5);
+          ctx.fillStyle = item.badgeColor ?? '#ffffff';
+          ctx.fillText(item.badge, x + slotSize - 5, y + slotSize - 6);
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+        }
+      }
     }
 
-    if (item.badge) {
-      ctx.font = '700 9px "JetBrains Mono", monospace';
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'bottom';
-      ctx.fillStyle = '#000000';
-      ctx.fillText(item.badge, x + slotSize - 4, y + slotSize - 5);
-      ctx.fillStyle = item.badgeColor ?? '#ffffff';
-      ctx.fillText(item.badge, x + slotSize - 5, y + slotSize - 6);
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
+    // Color-coded Same-Finger Conflict X overlays
+    if (conflicts.length === 1) {
+      drawConflictX(ctx, x + slotSize / 2, y + slotSize / 2, 14, conflicts[0].color, 3.6);
+    } else if (conflicts.length >= 2) {
+      const offsets: [number, number][] = [
+        [slotSize * 0.32, slotSize * 0.34],
+        [slotSize * 0.68, slotSize * 0.34],
+        [slotSize * 0.32, slotSize * 0.66],
+        [slotSize * 0.68, slotSize * 0.66],
+      ];
+      conflicts.slice(0, 4).forEach((c, idx) => {
+        const [ox, oy] = offsets[idx];
+        drawConflictX(ctx, x + ox, y + oy, 7, c.color, 2.6);
+      });
     }
   };
 
@@ -265,15 +323,23 @@ export async function exportKeybindsPng({
     ctx.fillRect(x + w - 2, y, 2, h);
   };
 
-  // Draw each kit row
+  // Draw each visible kit row
   let curY = padY + headerH;
   const hotbarX = padX + labelW + gap;
   const offhandX = hotbarX + hotbarW + gap;
 
-  for (const kitId of visibleKitIds) {
-    const kit = KITS_BY_ID[kitId];
-    const layout = state.layouts[kitId];
+  for (const row of visibleRows) {
+    const kit = KITS_BY_ID[row.baseKitId];
+    const layout = state.layouts[row.rowId];
     if (!kit || !layout) continue;
+
+    const evalResult = evaluateRowConflicts(
+      layout,
+      state.sameFingerRules[row.baseKitId],
+      state.slotFingers,
+      state.offhandFinger,
+      state.showOffhand,
+    );
 
     // Row card
     roundRectPath(ctx, padX - 8, curY, contentW + 16, rowH, 10);
@@ -298,7 +364,7 @@ export async function exportKeybindsPng({
     ctx.fillStyle = palette.textPrimary;
     ctx.font = '700 13px Inter, system-ui, sans-serif';
     ctx.textBaseline = 'middle';
-    ctx.fillText(kit.name, padX + 46, curY + Math.round(rowH / 2));
+    ctx.fillText(row.label ?? kit.name, padX + 46, curY + Math.round(rowH / 2));
     ctx.textBaseline = 'top';
 
     // 9-slot hotbar
@@ -307,13 +373,25 @@ export async function exportKeybindsPng({
     drawHotbarFrame(hotbarX, frameY, hotbarW, frameH);
     for (let i = 0; i < 9; i++) {
       const sx = hotbarX + framePad + i * (slotSize + slotGap);
-      drawSlot(sx, frameY + framePad, layout.hotbar[i], state.slotFingers[i]);
+      drawSlot(
+        sx,
+        frameY + framePad,
+        layout.hotbar[i],
+        state.slotFingers[i],
+        evalResult.hotbarConflicts[i],
+      );
     }
 
     // Optional Offhand
     if (state.showOffhand) {
       drawHotbarFrame(offhandX, frameY, offhandW, frameH);
-      drawSlot(offhandX + framePad, frameY + framePad, layout.offhand, state.offhandFinger);
+      drawSlot(
+        offhandX + framePad,
+        frameY + framePad,
+        layout.offhand,
+        state.offhandFinger,
+        evalResult.offhandConflicts,
+      );
     }
 
     curY += rowH + rowGap;

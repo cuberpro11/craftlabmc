@@ -2,12 +2,13 @@ import type { CSSProperties } from 'react';
 import { Shield } from 'lucide-react';
 import { FINGERS_BY_ID } from './fingers';
 import { ITEMS } from './items';
-import type { FingerId, ItemCategory, SlotRef } from './types';
+import type { FingerId, ItemCategory, SlotConflict, SlotRef } from './types';
 
 interface HotbarSlotProps {
   slotRef: SlotRef;
   itemId: string | null;
   fingerId: FingerId | null;
+  conflicts: SlotConflict[];
   isPaintMode: boolean;
   isSelected: boolean;
   isDropTarget: boolean;
@@ -23,10 +24,36 @@ interface HotbarSlotProps {
   onHoverItem: (category: ItemCategory | null, colIndex: number | null) => void;
 }
 
+function ConflictXSvg({ color, className }: { color: string; className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className={className}
+      aria-hidden="true"
+      style={{ filter: 'drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85))' }}
+    >
+      {/* Thick dark outline for readability over any item or finger color */}
+      <path
+        d="M5 5L19 19M19 5L5 19"
+        stroke="#090b10"
+        strokeWidth="6.2"
+        strokeLinecap="round"
+      />
+      <path
+        d="M5 5L19 19M19 5L5 19"
+        stroke={color}
+        strokeWidth="3.2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 export function HotbarSlot({
   slotRef,
   itemId,
   fingerId,
+  conflicts,
   isPaintMode,
   isSelected,
   isDropTarget,
@@ -74,6 +101,9 @@ export function HotbarSlot({
     }
   };
 
+  const conflictSummary =
+    conflicts.length > 0 ? ` — Conflict: ${conflicts.map((c) => c.ruleName).join(', ')}` : '';
+
   return (
     <div
       role="button"
@@ -83,7 +113,7 @@ export function HotbarSlot({
         item
           ? `${item.name} in ${slotRef.slotType === 'offhand' ? 'Offhand' : `Slot ${slotRef.index + 1}`}${
               finger ? ` (${finger.label})` : ''
-            }`
+            }${conflictSummary}`
           : `Empty ${slotRef.slotType === 'offhand' ? 'Offhand' : `Slot ${slotRef.index + 1}`}${
               finger ? ` (${finger.label})` : ''
             }`
@@ -101,20 +131,28 @@ export function HotbarSlot({
           e.preventDefault();
           return;
         }
+        e.stopPropagation();
         e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', JSON.stringify(slotRef));
+        e.dataTransfer.setData('application/x-craftlab-slot', JSON.stringify(slotRef));
         onDragStart(slotRef, item.category);
       }}
       onDragOver={(e) => {
         if (isPaintMode) return;
+        if (e.dataTransfer.types.includes('application/x-craftlab-row')) return;
         e.preventDefault();
+        e.stopPropagation();
         e.dataTransfer.dropEffect = 'move';
         onDragOver(slotRef);
       }}
-      onDragLeave={() => onDragLeave(slotRef)}
+      onDragLeave={(e) => {
+        if (e.dataTransfer.types.includes('application/x-craftlab-row')) return;
+        onDragLeave(slotRef);
+      }}
       onDrop={(e) => {
         if (isPaintMode) return;
+        if (e.dataTransfer.types.includes('application/x-craftlab-row')) return;
         e.preventDefault();
+        e.stopPropagation();
         onDrop(slotRef);
       }}
       onDragEnd={onDragEnd}
@@ -132,6 +170,7 @@ export function HotbarSlot({
               item.enchanted ? 'mc-enchanted-glint' : ''
             }`}
           />
+
           {item.badge && (
             <span
               className="font-pixel pointer-events-none absolute right-[3px] bottom-[3px] text-[9px] leading-none"
@@ -143,22 +182,46 @@ export function HotbarSlot({
               {item.badge}
             </span>
           )}
-          {/* Crisp hover tooltip */}
+
+          {/* Color-Coded Same-Finger Conflict X Overlay */}
+          {conflicts.length === 1 && (
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+              <ConflictXSvg color={conflicts[0].color} className="h-[78%] w-[78%]" />
+            </div>
+          )}
+
+          {conflicts.length >= 2 && (
+            <div className="pointer-events-none absolute inset-0 z-10 flex flex-wrap items-center justify-center gap-0.5 p-1">
+              {conflicts.slice(0, 4).map((c) => (
+                <ConflictXSvg key={c.ruleId} color={c.color} className="h-[44%] w-[44%]" />
+              ))}
+            </div>
+          )}
+
+          {/* Crisp hover tooltip (includes any active Same-Finger Conflicts) */}
           <div
-            className="pointer-events-none absolute -top-9 left-1/2 z-40 hidden -translate-x-1/2 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-semibold shadow-lg group-hover:block"
+            className="pointer-events-none absolute -top-10 left-1/2 z-40 hidden -translate-x-1/2 whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-semibold shadow-lg group-hover:block"
             style={{
               backgroundColor: '#0e1118',
-              borderColor: finger ? finger.color : '#3b2d6b',
+              borderColor:
+                conflicts.length > 0 ? conflicts[0].color : finger ? finger.color : '#3b2d6b',
               color: '#f8fafc',
               boxShadow: '0 4px 14px rgba(0,0,0,0.45)',
             }}
           >
-            {item.name}
-            {finger && (
-              <span className="ml-1.5" style={{ color: finger.color }}>
-                · {finger.label}
-              </span>
-            )}
+            <div>
+              {item.name}
+              {finger && (
+                <span className="ml-1.5" style={{ color: finger.color }}>
+                  · {finger.label}
+                </span>
+              )}
+            </div>
+            {conflicts.map((c) => (
+              <div key={c.ruleId} className="mt-0.5 text-[10px]" style={{ color: c.color }}>
+                ✕ {c.ruleName} (same finger: {FINGERS_BY_ID[c.fingerId]?.label ?? c.fingerId})
+              </div>
+            ))}
           </div>
         </>
       ) : slotRef.slotType === 'offhand' ? (
